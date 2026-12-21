@@ -1,0 +1,8 @@
+{
+  "name": "com.abi.levelremote.contract",
+  "version": "1.0.0",
+  "displayName": "Level Remote Contract",
+  "description": "Hợp đồng mỏng giữa game và module lấy level từ server. Luôn nằm trong game: không có module thì LevelRemote.Current là bản rỗng và game chơi level bake như thường.",
+  "unity": "2022.3",
+  "dependencies": {}
+}

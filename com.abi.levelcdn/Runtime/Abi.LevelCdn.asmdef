@@ -1,0 +1,20 @@
+{
+    "name": "Abi.LevelCdn",
+    "rootNamespace": "Abi.LevelCdn",
+    "references": [
+        "Abi.LevelRemote.Contract",
+        "UniTask",
+        "UniTask.Addressables",
+        "Unity.Addressables",
+        "Unity.ResourceManager"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

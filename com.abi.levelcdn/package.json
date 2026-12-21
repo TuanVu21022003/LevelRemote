@@ -1,0 +1,11 @@
+{
+  "name": "com.abi.levelcdn",
+  "version": "1.0.0",
+  "displayName": "Level CDN",
+  "description": "Module tuỳ chọn: đóng level thành Addressables bundle, đẩy lên Cloudflare R2 / S3 bằng rclone và nạp lại trong game qua một catalog riêng. Cắm vào game qua com.abi.levelremote.contract; gỡ package này thì game vẫn chạy bằng level bake.",
+  "unity": "2022.3",
+  "dependencies": {
+    "com.abi.levelremote.contract": "1.0.0",
+    "com.unity.addressables": "2.2.2"
+  }
+}
