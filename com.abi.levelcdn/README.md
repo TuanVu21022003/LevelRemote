@@ -38,8 +38,8 @@ Cần cả hai package: `com.abi.levelremote.contract` và `com.abi.levelcdn`.
 **Qua git** (nên dùng khi có nhiều game): thêm vào `Packages/manifest.json`
 
 ```json
-"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.3.0",
-"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.3.0"
+"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.4.0",
+"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.4.0"
 ```
 
 **Copy tay**: chép hai thư mục vào `Packages/` của game.
@@ -114,7 +114,7 @@ Mọi lời gọi đi qua `LevelRemote.Current`. Khi không có module, chúng t
 | Trong màn loading lúc mở app, dù vào level hay vào Home | `await LevelRemote.Current.WaitReadyForFirstLevelAsync();` |
 | Sau khi màn loading đầu xong | `LevelRemote.Current.StartBootSync(currentLevel);` |
 | Trước mỗi chỗ vào level (chơi, level kế, chơi lại) | `EnsureReadyAsync`, xem mẫu dưới |
-| Chỗ đọc dữ liệu level | `LoadLevelTextAsync`, xem mẫu dưới |
+| Chỗ đọc dữ liệu level | `GetLevelText`, xem mẫu dưới |
 | Khi về Home | `LevelRemote.Current.CheckForUpdate(false);` |
 
 Trước khi vào level:
@@ -131,12 +131,15 @@ if (!ready)
 Chỗ đọc dữ liệu level:
 
 ```csharp
-LevelRemoteText remote = await LevelRemote.Current.LoadLevelTextAsync(level, sourceLevel);
+LevelRemoteText remote = LevelRemote.Current.GetLevelText(level, sourceLevel);
 LevelData data = remote.HasText ? Decode(remote.Text) : null;
 if (data == null) data = LoadBakedLevel(level);
 
 LevelRemote.Current.PrefetchUpcoming(level);
 ```
+
+`GetLevelText` trả ngay: nó chỉ đọc gói đã tải về máy, không gọi mạng, nên gọi được ở bất kỳ đâu sau màn loading.
+Bản cũ `LoadLevelTextAsync` (phải `await`) vẫn dùng được, kết quả như nhau.
 
 `sourceLevel` là số của file level thật sự được chơi. Nó chỉ khác `level` khi game cho level cao mượn nội dung
 của level cũ; không có cơ chế đó thì truyền hai số giống nhau.

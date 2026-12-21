@@ -57,6 +57,12 @@ namespace Abi.Levels
         /// <summary>Lấy nội dung level từ server nếu có bản dùng được; không thì trả struct rỗng.</summary>
         UniTask<LevelRemoteText> LoadLevelTextAsync(int level, int sourceLevel);
 
+        /// <summary>
+        /// Như <see cref="LoadLevelTextAsync"/> nhưng trả ngay, chỉ đọc bản đã tải về máy và không gọi mạng. Gọi được ở
+        /// bất kỳ đâu sau màn loading; server không có hoặc chưa tải xong thì trả struct rỗng.
+        /// </summary>
+        LevelRemoteText GetLevelText(int level, int sourceLevel);
+
         /// <summary>Gọi sau mỗi lần nạp level: tải nền phần sắp chơi tới.</summary>
         void PrefetchUpcoming(int level);
 

@@ -39,8 +39,14 @@ namespace Abi.LevelCdn
         // Prefetch cùng một label đang chạy thì dùng chung task, không tải trùng.
         private static readonly Dictionary<string, UniTask> prefetchInFlight = new Dictionary<string, UniTask>();
 
+        // Text đã đọc ra khỏi gói, theo address, để hỏi lại cùng một level không phải mở gói lần nữa. Bỏ hết khi đổi catalog.
+        private static readonly Dictionary<string, string> readTexts = new Dictionary<string, string>();
+        private static IResourceLocator readTextsLocator;
+
         internal static void ResetState()
         {
+            readTexts.Clear();
+            readTextsLocator = null;
             gateDownloadCount = 0;
             syncRunning = false;
             syncRequested = false;
@@ -219,6 +225,84 @@ namespace Abi.LevelCdn
                 // Text đã copy ra string thuần C#, release bundle ngay được.
                 if (handle.IsValid()) Addressables.Release(handle);
                 loadBusy = false;
+            }
+        }
+
+        // ================== ĐỌC NGAY (KHÔNG AWAIT) ==================
+
+        /// <summary>
+        /// Cùng quy tắc chọn bản với <see cref="LoadLevelTextAsync"/> nhưng trả ngay: chỉ đọc gói đã nằm trên máy. Gói chưa
+        /// có thì tải nền cho lần sau và trả struct rỗng.
+        /// </summary>
+        public static LevelRemoteText GetLevelText(LevelRequest request)
+        {
+            if (!request.IsValid || IsPassive || !LevelCatalog.IsLoaded || IsBakedOnly(request.SourceLevel)) return default;
+
+            string version = GetTestVersionFor(request);
+            if (version.Length > 0)
+            {
+                string testText = ReadCachedText(LevelAddress.GetTestAddress(request.SourceLevel, version), request);
+                if (testText != null) return new LevelRemoteText(testText, new LevelLocation(null, false, true, version).RemoteSource);
+            }
+
+            string text = ReadCachedText(request.Address, request);
+            return text != null ? new LevelRemoteText(text, new LevelLocation(null, false, true, "").RemoteSource) : default;
+        }
+
+        private static string ReadCachedText(string address, LevelRequest request)
+        {
+            if (!ReferenceEquals(readTextsLocator, LevelCatalog.Locator))
+            {
+                readTexts.Clear();
+                readTextsLocator = LevelCatalog.Locator;
+            }
+
+            if (readTexts.TryGetValue(address, out string known)) return known;
+
+            IResourceLocation location = LevelCatalog.TryLocate(address);
+            if (location == null) return null;
+            // Chỉ chờ tại chỗ khi gói chắc chắn đã ở trên máy: chờ một lượt tải mạng ở đây sẽ làm đứng game.
+            if (!IsCachedNow(location))
+            {
+                PrefetchChunkAsync(LevelAddress.GetChunkLabelForAddress(location.PrimaryKey)).Forget();
+                return null;
+            }
+
+            AsyncOperationHandle<TextAsset> handle = Addressables.LoadAssetAsync<TextAsset>(location);
+            try
+            {
+                TextAsset asset = handle.WaitForCompletion();
+                string text = asset != null ? asset.text : null;
+                ILevelHost host = LevelRemote.Host;
+                if (string.IsNullOrEmpty(text) || (host != null && !host.IsPlayable(text)))
+                {
+                    Debug.LogWarning($"[LevelCdn] Level {request.Level} ({address}): bản server không dùng được.");
+                    text = null;
+                }
+                else
+                {
+                    Debug.Log($"[LevelCdn] Level {request.Level} (nguồn level {request.SourceLevel}) đọc từ gói đã tải '{address}'.");
+                }
+
+                readTexts[address] = text;
+                return text;
+            }
+            finally
+            {
+                if (handle.IsValid()) Addressables.Release(handle);
+            }
+        }
+
+        private static bool IsCachedNow(IResourceLocation location)
+        {
+            AsyncOperationHandle<long> handle = Addressables.GetDownloadSizeAsync(location);
+            try
+            {
+                return handle.WaitForCompletion() == 0 && handle.Status == AsyncOperationStatus.Succeeded;
+            }
+            finally
+            {
+                if (handle.IsValid()) Addressables.Release(handle);
             }
         }
 

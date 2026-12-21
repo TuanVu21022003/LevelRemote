@@ -68,6 +68,8 @@ namespace Abi.Levels
                 return UniTask.FromResult(default(LevelRemoteText));
             }
 
+            public LevelRemoteText GetLevelText(int level, int sourceLevel) => default;
+
             public void PrefetchUpcoming(int level)
             {
             }

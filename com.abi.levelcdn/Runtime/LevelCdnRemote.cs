@@ -94,6 +94,19 @@ namespace Abi.LevelCdn
             }
         }
 
+        public LevelRemoteText GetLevelText(int level, int sourceLevel)
+        {
+            try
+            {
+                return LevelCdnProvider.GetLevelText(new LevelRequest(level, sourceLevel));
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[LevelCdn] GetLevelText level {level} lỗi, game dùng bản bake: {e.Message}");
+                return default;
+            }
+        }
+
         public void PrefetchUpcoming(int level)
         {
             try
