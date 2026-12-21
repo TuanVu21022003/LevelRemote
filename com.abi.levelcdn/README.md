@@ -37,8 +37,8 @@ Cần cả hai package: `com.abi.levelremote.contract` và `com.abi.levelcdn`.
 **Qua git** (nên dùng khi có nhiều game): thêm vào `Packages/manifest.json`
 
 ```json
-"com.abi.levelremote.contract": "https://github.com/<org>/<repo>.git?path=com.abi.levelremote.contract#v1.0.0",
-"com.abi.levelcdn": "https://github.com/<org>/<repo>.git?path=com.abi.levelcdn#v1.0.0"
+"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.0.0",
+"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.0.0"
 ```
 
 **Copy tay**: chép hai thư mục vào `Packages/` của game.
