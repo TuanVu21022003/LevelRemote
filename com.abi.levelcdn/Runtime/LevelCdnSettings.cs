@@ -17,7 +17,7 @@ namespace Abi.LevelCdn
     /// <summary>
     /// Cấu hình của module, lưu thành asset trong một thư mục Resources (tool tự tạo ở Assets/Resources/) và commit vào git.
     /// Mọi giá trị ở đây đều công khai. Khoá bí mật (Access Key, Secret) KHÔNG nằm ở đây: tool chỉ ghi chúng
-    /// trên máy build (rclone.conf, hoặc file khoá CCD trong thư mục người dùng).
+    /// trên máy build (rclone.conf, hoặc file khoá của CCD / GitHub trong thư mục người dùng).
     /// </summary>
     public class LevelCdnSettings : ScriptableObject
     {
@@ -61,6 +61,9 @@ namespace Abi.LevelCdn
         [Header("Unity Cloud Content Delivery")]
         public CcdSettings ccd = new CcdSettings();
 
+        [Header("GitHub Releases")]
+        public GitHubSettings gitHub = new GitHubSettings();
+
         [Tooltip("Thư mục chứa file Level_{n} của game, ví dụ Assets/_Game/TextAssets/NewLevel/Encrypt/ANDROID.")]
         public string levelFolder = "";
 
@@ -80,6 +83,8 @@ namespace Abi.LevelCdn
         public string TestLevelFolder => (testLevelFolder ?? "").Trim().Replace('\\', '/').TrimEnd('/');
 
         public CcdSettings Ccd => ccd ?? (ccd = new CcdSettings());
+
+        public GitHubSettings GitHub => gitHub ?? (gitHub = new GitHubSettings());
 
         /// <summary>Id nơi tải về; asset của bản 1.0 chưa có trường này thì dùng host như cũ.</summary>
         public string DownloadSourceId => string.IsNullOrWhiteSpace(downloadSource) ? HostDownloadSource.SourceId : downloadSource.Trim();

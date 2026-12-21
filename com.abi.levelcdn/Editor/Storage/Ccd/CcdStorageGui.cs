@@ -72,7 +72,7 @@ namespace Abi.LevelCdn.Editor
             }
 
             EditorGUILayout.LabelField(
-                "Lấy từ Unity Dashboard: Administration > Service accounts. Tạo key, rồi gán role 'Cloud Content Delivery API Public Editor'.",
+                "Lấy từ Unity Dashboard: Administration > Service accounts. Tạo key, rồi gán role organization 'Cloud Content Delivery API Public Editor' và role project 'Unity Environments Viewer'.",
                 EditorStyles.wordWrappedMiniLabel);
             keyId = EditorGUILayout.TextField("Key ID", keyId);
             secretKey = EditorGUILayout.PasswordField("Secret key", secretKey);
@@ -121,7 +121,7 @@ namespace Abi.LevelCdn.Editor
             string message = !storage.TryGetBucket(settings, out CcdBucket bucket, out string error)
                 ? $"Kết nối thất bại:\n{error}"
                 : bucket.@private
-                    ? $"Khoá đúng, nhưng bucket '{bucket.name}' đang để PRIVATE: game không có token nên sẽ không tải được. Đổi bucket sang public."
+                    ? $"Khoá đúng, nhưng bucket '{bucket.name}' đang để PRIVATE: game không có token nên sẽ không tải được. CCD không cho đổi sau khi tạo: tạo bucket mới, không tick Enable Bucket Privacy."
                     : $"Kết nối bucket '{bucket.name}' OK!";
             EditorUtility.DisplayDialog("Test kết nối", message, "OK");
         }

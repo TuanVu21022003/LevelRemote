@@ -41,7 +41,7 @@ namespace Abi.LevelCdn.Tests
         [Test]
         public void Builtin_Storages_Are_Discovered_With_Gui_And_Download_Source()
         {
-            CollectionAssert.IsSubsetOf(new[] { "r2", "s3", "unity-ccd" }, LevelStorages.All.Select(s => s.Id).ToArray());
+            CollectionAssert.IsSubsetOf(new[] { "r2", "s3", "unity-ccd", "github-releases" }, LevelStorages.All.Select(s => s.Id).ToArray());
             foreach (ILevelStorage storage in LevelStorages.All)
             {
                 Assert.IsNotNull(LevelStorages.FindGui(storage.Id), storage.Id);

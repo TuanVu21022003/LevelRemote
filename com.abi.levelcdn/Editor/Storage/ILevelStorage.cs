@@ -45,7 +45,8 @@ namespace Abi.LevelCdn.Editor
     /// <summary>Xem và dọn file đang có trên kho.</summary>
     public interface ILevelStorageBrowser
     {
-        /// <summary>File nằm thẳng trong thư mục đích. Thư mục chưa có gì thì trả true kèm danh sách rỗng.</summary>
+        /// <summary>File nằm thẳng trong thư mục đích. Thư mục chưa có gì thì trả true kèm danh sách rỗng.
+        /// withMd5 = true: Hashes phải có MD5, hoặc SHA-256 khi kho không có MD5.</summary>
         bool TryListFiles(LevelStorageTarget target, bool withMd5, out List<RemoteFileInfo> files, out string error);
 
         /// <summary>Đọc một file như người chơi đang thấy. maxBytes = 0 là đọc hết.</summary>

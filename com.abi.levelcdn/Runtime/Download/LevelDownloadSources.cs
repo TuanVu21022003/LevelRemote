@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Abi.LevelCdn
 {
     /// <summary>
-    /// Danh sách nơi tải level. Hai nơi có sẵn được liệt kê thẳng (không dò bằng reflection, để IL2CPP không strip mất).
+    /// Danh sách nơi tải level. Các nơi có sẵn được liệt kê thẳng (không dò bằng reflection, để IL2CPP không strip mất).
     /// Nơi tự viết thì gọi <see cref="Register"/> trước BeforeSceneLoad: [RuntimeInitializeOnLoadMethod(SubsystemRegistration)]
     /// cho game, và [InitializeOnLoadMethod] cho tool trong Editor.
     /// </summary>
@@ -14,6 +14,7 @@ namespace Abi.LevelCdn
         {
             new HostDownloadSource(),
             new CcdDownloadSource(),
+            new GitHubDownloadSource(),
         };
 
         public static IReadOnlyList<ILevelDownloadSource> All => Sources;

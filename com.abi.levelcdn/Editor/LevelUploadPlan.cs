@@ -16,6 +16,7 @@ namespace Abi.LevelCdn.Editor
     public class RemoteHashes
     {
         public string md5;
+        public string sha256;
     }
 
     /// <summary>
@@ -265,12 +266,26 @@ namespace Abi.LevelCdn.Editor
             return end > start + 1 ? header.Substring(start + 1, end - start - 1) : null;
         }
 
-        public static string ComputeMd5(string path)
+        public static string ComputeMd5(string path) => ComputeHash(path, System.Security.Cryptography.MD5.Create());
+
+        public static string ComputeSha256(string path) => ComputeHash(path, System.Security.Cryptography.SHA256.Create());
+
+        /// <summary>
+        /// MD5 của file trên kho. Kho chỉ cho SHA-256 (GitHub) thì so SHA-256 với file local: trùng là cùng nội dung nên cùng
+        /// MD5, khác thì trả null (không biết MD5, tính là xung đột).
+        /// </summary>
+        public static string ResolveRemoteMd5(RemoteHashes hashes, string localPath, string localMd5)
         {
-            using (System.Security.Cryptography.MD5 md5 = System.Security.Cryptography.MD5.Create())
+            if (!string.IsNullOrEmpty(hashes?.md5) || string.IsNullOrEmpty(hashes?.sha256)) return hashes?.md5;
+            return string.Equals(hashes.sha256, ComputeSha256(localPath), StringComparison.OrdinalIgnoreCase) ? localMd5 : null;
+        }
+
+        private static string ComputeHash(string path, System.Security.Cryptography.HashAlgorithm algorithm)
+        {
+            using (algorithm)
             using (System.IO.FileStream stream = System.IO.File.OpenRead(path))
             {
-                return System.BitConverter.ToString(md5.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+                return System.BitConverter.ToString(algorithm.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
             }
         }
 

@@ -977,7 +977,11 @@ namespace Abi.LevelCdn.Editor
             }
 
             Dictionary<string, string> remoteMd5 = new Dictionary<string, string>();
-            foreach (RemoteFileInfo f in remote) remoteMd5[f.Path] = f.Hashes?.md5;
+            foreach (RemoteFileInfo f in remote)
+            {
+                if (!local.TryGetValue(f.Path, out string md5)) continue;
+                remoteMd5[f.Path] = LevelUploadPlan.ResolveRemoteMd5(f.Hashes, Path.Combine(ServerDataDir, f.Path), md5);
+            }
 
             conflicts = LevelUploadPlan.FindOverwriteConflicts(local, remoteMd5);
             if (conflicts.Count == 0) return true;

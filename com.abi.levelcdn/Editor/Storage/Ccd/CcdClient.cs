@@ -40,14 +40,6 @@ namespace Abi.LevelCdn.Editor
         public bool @private;
     }
 
-    /// <summary>Lỗi CCD trả về, kèm thông điệp đọc được.</summary>
-    public sealed class CcdException : Exception
-    {
-        public readonly HttpStatusCode Status;
-
-        public CcdException(HttpStatusCode status, string message) : base(message) => Status = status;
-    }
-
     /// <summary>Các lệnh CCD mà kho cần, trong phạm vi một bucket.</summary>
     public interface ICcdClient
     {
@@ -75,22 +67,18 @@ namespace Abi.LevelCdn.Editor
         private const string BaseUrl = "https://services.api.unity.com/ccd/management/v1";
         private const string ContentType = "application/octet-stream";
         private const int PageSize = 100;
-        private const int MaxAttempts = 4;
 
         private readonly CcdSettings settings;
         private readonly AuthenticationHeaderValue authorization;
-        private readonly HttpClient http;
-        private readonly Func<TimeSpan, Task> delay;
+        private readonly StorageHttp http;
         private string bucketUrl;
 
         public CcdClient(CcdSettings settings, CcdCredentials credentials, HttpMessageHandler handler = null, Func<TimeSpan, Task> delay = null)
         {
             this.settings = settings;
-            this.delay = delay ?? Task.Delay;
             authorization = new AuthenticationHeaderValue("Basic",
                 Convert.ToBase64String(Encoding.UTF8.GetBytes($"{credentials.KeyId}:{credentials.SecretKey}")));
-            http = handler != null ? new HttpClient(handler) : new HttpClient();
-            http.Timeout = TimeSpan.FromMinutes(5);
+            http = new StorageHttp("CCD", Explain, handler, delay);
         }
 
         public void Dispose() => http.Dispose();
@@ -151,12 +139,12 @@ namespace Abi.LevelCdn.Editor
             CcdEntry entry = JsonUtility.FromJson<CcdEntry>(json);
             if (string.IsNullOrEmpty(entry?.signed_url))
             {
-                throw new CcdException(HttpStatusCode.OK, $"CCD không trả signed URL cho '{path}'.");
+                throw new StorageHttpException(HttpStatusCode.OK, $"CCD không trả signed URL cho '{path}'.");
             }
 
             // Signed URL tự mang quyền ghi và trỏ sang kho file phía sau: KHÔNG gửi kèm khoá service account.
             string contentType = string.IsNullOrEmpty(entry.content_type) ? ContentType : entry.content_type;
-            await SendWithRetryAsync(() =>
+            await http.SendAsync(() =>
             {
                 ByteArrayContent content = new ByteArrayContent(bytes);
                 content.Headers.TryAddWithoutValidation("Content-Type", contentType);
@@ -221,7 +209,7 @@ namespace Abi.LevelCdn.Editor
             if (match == null)
             {
                 string names = string.Join(", ", Array.ConvertAll(environments, e => e.name));
-                throw new CcdException(HttpStatusCode.NotFound, $"Project không có environment '{settings.EnvironmentName}'. Đang có: {names}.");
+                throw new StorageHttpException(HttpStatusCode.NotFound, $"Project không có environment '{settings.EnvironmentName}'. Đang có: {names}.");
             }
 
             return bucketUrl = $"{projectUrl}/environments/{match.id}/buckets/{settings.BucketId}";
@@ -229,7 +217,7 @@ namespace Abi.LevelCdn.Editor
 
         private Task<string> SendAsync(HttpMethod method, string url, string jsonBody = null)
         {
-            return SendWithRetryAsync(() =>
+            return http.SendAsync(() =>
             {
                 HttpRequestMessage request = new HttpRequestMessage(method, url);
                 request.Headers.Authorization = authorization;
@@ -238,38 +226,16 @@ namespace Abi.LevelCdn.Editor
             }, $"{method} {new Uri(url).AbsolutePath}");
         }
 
-        /// <summary>Thử lại khi bị giới hạn tốc độ (429) hoặc server lỗi tạm (5xx). Lỗi khác ném ngay.</summary>
-        private async Task<string> SendWithRetryAsync(Func<HttpRequestMessage> createRequest, string action)
+        private static string Explain(HttpStatusCode status)
         {
-            for (int attempt = 1;; attempt++)
+            if (status == HttpStatusCode.Unauthorized) return "Key ID hoặc Secret key sai. ";
+            if (status == HttpStatusCode.Forbidden)
             {
-                TimeSpan wait;
-                using (HttpRequestMessage request = createRequest())
-                using (HttpResponseMessage response = await http.SendAsync(request).ConfigureAwait(false))
-                {
-                    string text = response.Content != null ? await response.Content.ReadAsStringAsync().ConfigureAwait(false) : "";
-                    if (response.IsSuccessStatusCode) return text;
-
-                    int status = (int)response.StatusCode;
-                    if (attempt >= MaxAttempts || (status != 429 && status < 500))
-                    {
-                        throw new CcdException(response.StatusCode, $"CCD lỗi {status} khi {action}. {Explain(response.StatusCode, text)}");
-                    }
-
-                    wait = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(Math.Pow(2, attempt));
-                }
-
-                await delay(wait).ConfigureAwait(false);
+                return "Service account thiếu quyền (cần role organization 'Cloud Content Delivery API Public Editor' và role project " +
+                       "'Unity Environments Viewer'), hoặc signed URL đã hết hạn. ";
             }
-        }
 
-        private static string Explain(HttpStatusCode status, string body)
-        {
-            string hint = "";
-            if (status == HttpStatusCode.Unauthorized) hint = "Key ID hoặc Secret key sai. ";
-            else if (status == HttpStatusCode.Forbidden) hint = "Service account thiếu quyền (cần role 'Cloud Content Delivery API Public Editor'), hoặc signed URL đã hết hạn. ";
-            else if (status == HttpStatusCode.NotFound) hint = "Kiểm tra lại Project ID, environment và Bucket ID. ";
-            return hint + (body.Length > 500 ? body.Substring(0, 500) : body);
+            return status == HttpStatusCode.NotFound ? "Kiểm tra lại Project ID, environment và Bucket ID. " : "";
         }
     }
 }

@@ -10,8 +10,8 @@ Hai package Unity để game tải level từ server mà không cần ra bản a
 Thêm vào `Packages/manifest.json` của game:
 
 ```json
-"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.1.0",
-"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.1.0"
+"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.2.0",
+"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.2.0"
 ```
 
 Hướng dẫn gắn vào code game và cấu hình: [com.abi.levelcdn/README.md](com.abi.levelcdn/README.md).

@@ -60,13 +60,14 @@ namespace Abi.LevelCdn.Editor
             string badge = target.Settings.Ccd.Badge;
             return new TaskUploadJob(Run(target.Settings, client =>
                 new CcdUploader(client, line => Debug.Log($"[LevelCdnUpload] {line}"))
-                    .UploadAsync(sourceDir, folder, scope, badge, $"Level {folder}")));
+                    .UploadAsync(sourceDir, folder, scope, badge, $"Level {folder}")),
+                "Upload THẤT BẠI, bản mới chưa được phát hành");
         }
 
         public bool TryListFiles(LevelStorageTarget target, bool withMd5, out List<RemoteFileInfo> files, out string error)
         {
             files = new List<RemoteFileInfo>();
-            if (!TryWait(Run(target.Settings, client => client.ListEntriesAsync()), out List<CcdEntry> entries, out error)) return false;
+            if (!StorageTasks.TryWait(Run(target.Settings, client => client.ListEntriesAsync()), out List<CcdEntry> entries, out error)) return false;
 
             string prefix = target.Folder + "/";
             foreach (CcdEntry entry in entries)
@@ -103,7 +104,7 @@ namespace Abi.LevelCdn.Editor
             string folder = target.Folder;
             string badge = target.Settings.Ccd.Badge;
             List<string> names = files.Select(f => f.Path).ToList();
-            bool ok = TryWait(Run(target.Settings, client => new CcdUploader(client, _ => { }).DeleteAsync(folder, names, badge, $"Cleanup {folder}")),
+            bool ok = StorageTasks.TryWait(Run(target.Settings, client => new CcdUploader(client, _ => { }).DeleteAsync(folder, names, badge, $"Cleanup {folder}")),
                 out string message, out string error);
             output = ok ? message : error;
             return ok;
@@ -112,10 +113,9 @@ namespace Abi.LevelCdn.Editor
         /// <summary>Đọc thông tin bucket, để kiểm tra khoá và cấu hình.</summary>
         public bool TryGetBucket(LevelCdnSettings settings, out CcdBucket bucket, out string error)
         {
-            return TryWait(Run(settings, client => client.GetBucketAsync()), out bucket, out error);
+            return StorageTasks.TryWait(Run(settings, client => client.GetBucketAsync()), out bucket, out error);
         }
 
-        // Task.Run: chạy hẳn trên thread pool, để luồng chính của Editor đợi được mà không tự khoá mình.
         private Task<T> Run<T>(LevelCdnSettings settings, Func<ICcdClient, Task<T>> action)
         {
             if (!credentials.TryLoad(settings.Ccd.ProjectId, out CcdCredentials keys))
@@ -125,53 +125,7 @@ namespace Abi.LevelCdn.Editor
 
             // Chụp lại cấu hình trên luồng chính: asset có thể bị sửa trong lúc upload chạy nền.
             CcdSettings snapshot = JsonUtility.FromJson<CcdSettings>(JsonUtility.ToJson(settings.Ccd));
-            return Task.Run(async () =>
-            {
-                ICcdClient client = createClient(snapshot, keys);
-                try
-                {
-                    return await action(client).ConfigureAwait(false);
-                }
-                finally
-                {
-                    (client as IDisposable)?.Dispose();
-                }
-            });
-        }
-
-        private static bool TryWait<T>(Task<T> task, out T result, out string error)
-        {
-            try
-            {
-                result = task.GetAwaiter().GetResult();
-                error = null;
-                return true;
-            }
-            catch (Exception e)
-            {
-                result = default;
-                error = e.Message;
-                return false;
-            }
-        }
-    }
-
-    /// <summary>Lượt upload chạy bằng Task. Kết quả của task là thông điệp thành công.</summary>
-    public sealed class TaskUploadJob : ILevelUploadJob
-    {
-        private readonly Task<string> task;
-
-        public TaskUploadJob(Task<string> task) => this.task = task;
-
-        public bool IsDone => task.IsCompleted;
-
-        public bool Succeeded => task.Status == TaskStatus.RanToCompletion;
-
-        public string Message => !IsDone ? "" : Succeeded ? task.Result
-            : $"Upload THẤT BẠI, bản mới chưa được phát hành: {task.Exception?.GetBaseException().Message ?? "đã huỷ"}";
-
-        public void Tick()
-        {
+            return StorageTasks.Run(() => createClient(snapshot, keys), action);
         }
     }
 }

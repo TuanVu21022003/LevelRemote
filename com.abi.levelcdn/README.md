@@ -1,6 +1,6 @@
 # Level CDN
 
-Module cho game Unity tải level từ server (Cloudflare R2, kho S3 tương thích, hoặc Unity Cloud Content Delivery) mà không cần ra bản app mới.
+Module cho game Unity tải level từ server (Cloudflare R2, kho S3 tương thích, Unity Cloud Content Delivery, hoặc GitHub Releases) mà không cần ra bản app mới.
 Gồm phần chạy trong game (tải, cache, chọn nguồn level) và tool trong Editor (build, upload, dọn kho).
 
 Module là tuỳ chọn. Game chỉ nói chuyện với nó qua package `com.abi.levelremote.contract`; gỡ module ra thì game
@@ -26,7 +26,7 @@ vẫn biên dịch và chơi level bake như cũ.
 - Build profile có scripting define `CHEAT_ONLY` hoặc `RELEASE_ONLY`. Tool dùng define này để tách bản Cheat và
   Release trên server.
 - Build target Android hoặc iOS.
-- Chỉ khi upload lên R2 / S3: máy build có [rclone](https://rclone.org). Cửa sổ tool có nút cài. CCD không cần cài gì thêm.
+- Chỉ khi upload lên R2 / S3: máy build có [rclone](https://rclone.org). Cửa sổ tool có nút cài. CCD và GitHub Releases không cần cài gì thêm.
 
 Game nào lệch khỏi các điều trên (level là prefab, tên file khác dạng) thì phải sửa module, không chỉ sửa phần gắn.
 
@@ -37,8 +37,8 @@ Cần cả hai package: `com.abi.levelremote.contract` và `com.abi.levelcdn`.
 **Qua git** (nên dùng khi có nhiều game): thêm vào `Packages/manifest.json`
 
 ```json
-"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.1.0",
-"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.1.0"
+"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.2.0",
+"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.2.0"
 ```
 
 **Copy tay**: chép hai thư mục vào `Packages/` của game.
@@ -154,8 +154,8 @@ Mở `Tools > Level CDN > Open Window`.
    |---|---|
    | Prefix game | Thư mục riêng của game trên kho. Mỗi game một prefix khác nhau |
    | Level đầu dùng bản bake | Level 1 tới số này luôn dùng bản bake. Mặc định 2 |
-   | Nơi tải về | Game lấy level từ đâu lúc chạy: host công khai, hoặc Unity CCD |
-   | Kho upload | Tool đẩy level lên đâu: Cloudflare R2, S3 tương thích, hoặc Unity CCD |
+   | Nơi tải về | Game lấy level từ đâu lúc chạy: host công khai, Unity CCD, hoặc GitHub Releases |
+   | Kho upload | Tool đẩy level lên đâu: Cloudflare R2, S3 tương thích, Unity CCD, hoặc GitHub Releases |
    | Thư mục level | Thư mục chứa các file `Level_{số}` |
    | Thư mục level test | Tuỳ chọn, xem mục Bộ level test |
 
@@ -185,9 +185,11 @@ cho mỗi rclone remote; nhiều game dùng chung bucket và remote thì không 
 
 Trên Unity Dashboard:
 
-1. Bật Cloud Content Delivery, tạo một bucket và để **public**. Bucket private cần token nên game không tải được.
-2. Vào Administration > Service accounts, tạo một key và gán role **Cloud Content Delivery API Public Editor** cho
-   project.
+1. Bật Cloud Content Delivery, tạo một bucket và để **public**. Bucket private cần token nên game không tải được, và
+   tạo xong thì không đổi lại được.
+2. Vào Administration > Service accounts, tạo một key và gán hai role: role organization
+   **Cloud Content Delivery API Public Editor** (nhóm LiveOps) và role project **Unity Environments Viewer** (nhóm
+   Admin).
 
 Trong cửa sổ tool, chọn CCD cho cả **Nơi tải về** và **Kho upload**:
 
@@ -209,6 +211,28 @@ Mỗi lần upload đẩy file mới hoặc đã đổi, tạo một release, r�
 - Addressables đặt tên cache catalog theo URL đã bỏ phần sau dấu `?`, nên Cheat và Release cùng bucket, cùng badge
   dùng chung một tên cache. Có mạng thì tự sửa; chỉ khi cài đè bản này lên bản kia rồi mở lúc mất mạng mới có thể
   đọc nhầm. Cần tránh hẳn thì dùng bucket hoặc badge riêng.
+
+### GitHub Releases
+
+Miễn phí, không cần thẻ. Hợp với lúc phát triển và game ít người chơi: GitHub không phải CDN cho game và không cam kết
+gì cho kiểu dùng này.
+
+1. Tạo một repo **public** chỉ để chứa level, có sẵn ít nhất một file (tick **Add a README file**). Ai cũng tải được
+   file trong repo public, nên đừng dùng repo code game.
+2. Tạo fine-grained token (Settings > Developer settings > Personal access tokens): chọn **Only select repositories**
+   là repo đó, và quyền **Contents: Read and write**. Token hết hạn thì tạo lại rồi nhập lại.
+3. Trong cửa sổ tool, chọn GitHub Releases cho cả **Nơi tải về** và **Kho upload**, điền **Repository** dạng
+   `chủ/tên-repo` hoặc dán link repo.
+
+Token ghi ở `%APPDATA%/LevelCdn/github_tokens.json` dạng văn bản thường, mỗi repo một token. Máy CI có thể dùng biến môi
+trường `LEVELCDN_GITHUB_TOKEN` thay cho file.
+
+- Mỗi bản và nền tảng là một release, tag `{prefix}-{Cheat|Release}-{Android|iOS}`. Đừng sửa tay các release này.
+- Prefix game và tên bộ level test chỉ gồm chữ không dấu, số, `_`, `-`.
+- GitHub không cho ghi đè, nên khi thay catalog có một khoảnh khắc file không tồn tại. Ai mở app đúng lúc đó chơi bản
+  đã cache hoặc bản bake. Upload đứt giữa chừng thì bấm upload lại ngay.
+- Mỗi release tối đa 1000 file. Gần đầy thì tool báo và yêu cầu dọn file cũ.
+- Không bật **release immutability** cho repo này.
 
 ### Đổi kho
 
