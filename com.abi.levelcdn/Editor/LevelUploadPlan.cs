@@ -18,7 +18,9 @@ namespace Abi.LevelCdn.Editor
         public string md5;
     }
 
-    /// <summary>Một dòng trong kết quả `rclone lsjson`. Tên field phải khớp JSON của rclone để JsonUtility đọc được.</summary>
+    /// <summary>
+    /// Một file trên kho, dùng chung cho mọi loại kho. Tên field khớp JSON của `rclone lsjson` để RcloneStorage đọc thẳng.
+    /// </summary>
     [Serializable]
     public class RemoteFileInfo
     {
@@ -35,11 +37,6 @@ namespace Abi.LevelCdn.Editor
     {
         /// <summary>Marker ghi lại ServerData được build cho bản nào. Chỉ dùng trên máy, không bao giờ upload.</summary>
         public const string VariantMarkerFileName = "variant.txt";
-
-        public const string CatalogBinFilterArgs = "--include \"catalog_*.bin\"";
-        public const string CatalogHashFilterArgs = "--include \"catalog_*.hash\"";
-
-        private const string UploadLogArgs = "--stats-one-line --stats 10s -v";
 
         /// <summary>
         /// Build target (tên đúng như BuildTarget.ToString(), cũng là [BuildTarget] trong ServerData/[BuildTarget]) có thư mục
@@ -81,38 +78,42 @@ namespace Abi.LevelCdn.Editor
             }
         }
 
-        /// <summary>Filter rclone cho bước 1 (bundle). rclone xét filter theo thứ tự, filter cuối loại mọi thứ còn lại.</summary>
-        public static string BundleFilterArgs(LevelUploadScope scope)
+        /// <summary>
+        /// File cần upload theo đúng thứ tự phải lên: bundle, rồi catalog .bin, rồi catalog .hash. Mọi kho phải giữ thứ tự này để
+        /// người chơi không thấy catalog trỏ tới bundle chưa có.
+        /// </summary>
+        public static List<string> OrderForUpload(IEnumerable<string> fileNames, LevelUploadScope scope)
         {
-            switch (scope)
+            List<string> result = new List<string>();
+            foreach (string name in fileNames)
             {
-                case LevelUploadScope.TestOnly:
-                    return "--filter \"+ *lvl_test*.bundle\" --filter \"- *\"";
-                case LevelUploadScope.OriginOnly:
-                    return "--filter \"- *lvl_test*\" --filter \"+ *.bundle\" --filter \"- *\"";
-                default:
-                    return "--filter \"+ *.bundle\" --filter \"- *\"";
+                if (IsIncluded(name, scope)) result.Add(name);
             }
+
+            result.Sort((a, b) =>
+            {
+                int order = UploadOrder(a).CompareTo(UploadOrder(b));
+                return order != 0 ? order : string.CompareOrdinal(a, b);
+            });
+            return result;
+        }
+
+        private static int UploadOrder(string fileName)
+        {
+            if (IsBundle(fileName)) return 0;
+            return fileName.EndsWith(".hash", StringComparison.Ordinal) ? 2 : 1;
         }
 
         /// <summary>
-        /// Ba bước upload, theo đúng thứ tự phải chạy:
-        /// 1. Bundle, cache 1 năm immutable (tên có hash nên không bao giờ bị ghi đè).
-        /// 2. catalog_*.bin với no-cache.
-        /// 3. catalog_*.hash với max-age=300.
-        /// Client chỉ tải .bin khi thấy .hash đổi. Nếu .bin cũng được cache ở edge thì có khoảng thời gian client thấy .hash mới
-        /// nhưng nhận .bin CŨ, rồi lưu catalog cũ dưới hash mới và bỏ qua cả lần phát hành đó. Vì vậy .bin không cache ở edge,
-        /// và .hash lên sau cùng, khi mọi thứ nó trỏ tới đã sẵn sàng.
+        /// Catalog ghi cứng URL tải bundle lúc build. Đổi nơi tải về (hoặc host, bucket, prefix...) mà không build lại thì catalog
+        /// vẫn trỏ người chơi về chỗ cũ, nên phải chặn upload. builtLoadPath null = marker của bản tool cũ, không ghi nơi tải.
         /// </summary>
-        public static List<string> BuildUploadSteps(string serverDataDir, string remoteDest, LevelUploadScope scope)
+        public static bool IsBuiltForLoadPath(string builtLoadPath, string currentLoadPath, out string reason)
         {
-            string copy = $"copy \"{serverDataDir}\" \"{remoteDest}\"";
-            return new List<string>
-            {
-                $"{copy} {BundleFilterArgs(scope)} --header-upload \"Cache-Control: public, max-age=31536000, immutable\" {UploadLogArgs}",
-                $"{copy} {CatalogBinFilterArgs} --header-upload \"Cache-Control: no-cache\" {UploadLogArgs}",
-                $"{copy} {CatalogHashFilterArgs} --header-upload \"Cache-Control: public, max-age=300\" {UploadLogArgs}",
-            };
+            reason = string.Equals(builtLoadPath, currentLoadPath, StringComparison.Ordinal)
+                ? ""
+                : "Nơi tải về đã đổi từ lần Build Levels trước (URL được ghi cứng vào catalog lúc build). Bấm 'Build Levels' để build lại.";
+            return reason.Length == 0;
         }
 
         /// <summary>

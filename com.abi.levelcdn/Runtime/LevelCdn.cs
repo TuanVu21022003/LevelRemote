@@ -1,9 +1,9 @@
 namespace Abi.LevelCdn
 {
     /// <summary>
-    /// Địa chỉ CDN của level. Host, prefix, bucket và tên remote lấy từ <see cref="LevelCdnSettings"/>; đây là chỗ DUY NHẤT
-    /// ghép chúng thành URL / đường dẫn, runtime và editor dùng chung.
-    /// Layout trên bucket: {prefix}/{Cheat|Release}/{Android|iOS}/.
+    /// Địa chỉ của level trên kho. Đây là chỗ DUY NHẤT quyết định layout {prefix}/{Cheat|Release}/{Android|iOS}/, runtime và
+    /// editor dùng chung, mọi kho dùng chung. Phần đứng trước layout do <see cref="ILevelDownloadSource"/> (tải về) hoặc
+    /// ILevelStorage trong Editor (upload) quyết định.
     /// </summary>
     public static class LevelCdn
     {
@@ -39,9 +39,17 @@ namespace Abi.LevelCdn
             }
         }
 
+        /// <summary>Thư mục level trên kho: {prefix}/{variant}/{platform}.</summary>
+        public static string BuildFolder(LevelCdnSettings settings, string variant, string platform)
+        {
+            return $"{settings.GamePrefix}/{variant}/{platform}";
+        }
+
+        /// <summary>URL công khai của thư mục level; "" khi nơi tải trong settings không tồn tại.</summary>
         public static string BuildPublicBaseUrl(LevelCdnSettings settings, string variant, string platform)
         {
-            return $"{settings.Host}/{settings.GamePrefix}/{variant}/{platform}";
+            ILevelDownloadSource source = settings.DownloadSource;
+            return source != null ? source.BuildFolderUrl(settings, BuildFolder(settings, variant, platform)) : "";
         }
 
         public static string BuildCatalogUrl(LevelCdnSettings settings, string variant, string platform)
@@ -49,26 +57,13 @@ namespace Abi.LevelCdn
             return $"{BuildPublicBaseUrl(settings, variant, platform)}/{CatalogFileName}";
         }
 
-        /// <summary>Giá trị Remote.LoadPath của profile Addressables; [BuildTarget] do Addressables thay lúc build.</summary>
+        /// <summary>
+        /// Giá trị Remote.LoadPath của profile Addressables; [BuildTarget] do Addressables thay lúc build. Giá trị này được ghi
+        /// CỨNG vào catalog: đổi nơi tải thì phải build lại level.
+        /// </summary>
         public static string BuildRemoteLoadPath(LevelCdnSettings settings, string variant)
         {
-            return $"{settings.Host}/{settings.GamePrefix}/{variant}/[BuildTarget]";
-        }
-
-        public static string BuildUploadPrefix(LevelCdnSettings settings, string variant)
-        {
-            return $"{settings.GamePrefix}/{variant}";
-        }
-
-        /// <summary>"remote:bucket" cho rclone.</summary>
-        public static string BuildRemoteBucket(LevelCdnSettings settings)
-        {
-            return $"{settings.RcloneRemote}:{settings.BucketName}";
-        }
-
-        public static string BuildRemoteDest(LevelCdnSettings settings, string variant, string platform)
-        {
-            return $"{BuildRemoteBucket(settings)}/{BuildUploadPrefix(settings, variant)}/{platform}";
+            return BuildPublicBaseUrl(settings, variant, "[BuildTarget]");
         }
     }
 }

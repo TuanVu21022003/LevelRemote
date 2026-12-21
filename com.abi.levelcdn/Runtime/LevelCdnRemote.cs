@@ -8,7 +8,7 @@ namespace Abi.LevelCdn
 {
     /// <summary>
     /// Chỗ module cắm vào game. Tự đăng ký vào <see cref="LevelRemote"/> lúc khởi động, game không cần gọi gì.
-    /// Chưa có asset LevelCdnSettings (hoặc chưa nhập host / prefix) thì KHÔNG đăng ký: game chơi level bake như khi
+    /// Chưa có asset LevelCdnSettings (hoặc chưa nhập prefix và nơi tải về) thì KHÔNG đăng ký: game chơi level bake như khi
     /// chưa cài module. Mọi hàm ở đây nuốt exception, vì một lỗi của CDN không được làm hỏng luồng vào level của game.
     /// </summary>
     public sealed class LevelCdnRemote : ILevelRemote
@@ -35,7 +35,7 @@ namespace Abi.LevelCdn
             LevelCdnSettings settings = LevelCdnSettings.Instance;
             if (settings == null || !settings.IsRuntimeConfigured)
             {
-                Debug.Log("[LevelCdn] Chưa cấu hình (thiếu asset LevelCdnSettings hoặc host / prefix): game dùng level bake.");
+                Debug.Log("[LevelCdn] Chưa cấu hình (thiếu asset LevelCdnSettings, prefix, hoặc thông tin nơi tải về): game dùng level bake.");
                 return;
             }
 

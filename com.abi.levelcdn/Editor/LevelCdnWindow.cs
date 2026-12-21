@@ -22,16 +22,6 @@ namespace Abi.LevelCdn.Editor
             window.minSize = new Vector2(480, 600);
         }
 
-        // Trạng thái rclone (null = chưa kiểm tra).
-        private static bool? rcloneInstalled;
-        private static bool? remoteConfigured;
-        private static string checkedRemoteName;
-
-        // Form nhập khoá chỉ nằm trong RAM tới khi bấm Lưu (ghi vào rclone.conf), KHÔNG lưu vào EditorPrefs hay project.
-        // NonSerialized: Unity không ghi các field này vào layout cửa sổ (Library) hay giữ chúng qua domain reload.
-        [System.NonSerialized] private string accountId = "";
-        [System.NonSerialized] private string accessKey = "";
-        [System.NonSerialized] private string secretKey = "";
         private bool showConnection = true;
         private bool showKeys;
 
@@ -56,10 +46,9 @@ namespace Abi.LevelCdn.Editor
 
         private void OnEnable()
         {
-            RefreshRcloneStatus();
-            LevelCdnSettings settings = LevelCdnSetup.Settings;
-            showConnection = settings == null || !settings.IsUploadConfigured;
-            showKeys = remoteConfigured != true;
+            RefreshStorageStatus();
+            showConnection = !LevelCdnSetup.CheckBuildConfig(out _) || !LevelCdnSetup.CheckUploadConfig(out _);
+            showKeys = !LevelCdnSetup.CheckMachine(out _);
         }
 
         private void OnGUI()
@@ -91,9 +80,9 @@ namespace Abi.LevelCdn.Editor
 
             DrawInfo(settings);
             GUILayout.Space(12);
-            DrawButtons(settings);
+            DrawButtons();
             GUILayout.Space(12);
-            DrawCleanup(settings);
+            DrawCleanup();
             EditorGUILayout.EndScrollView();
         }
 
@@ -135,7 +124,7 @@ namespace Abi.LevelCdn.Editor
         {
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                string status = settings.IsUploadConfigured ? "đủ" : settings.IsRuntimeConfigured ? "thiếu phần upload" : "CHƯA nhập";
+                string status = !settings.IsRuntimeConfigured ? "thiếu phần tải về" : !LevelCdnSetup.CheckUploadConfig(out _) ? "thiếu phần upload" : "đủ";
                 showConnection = EditorGUILayout.Foldout(showConnection, $"Cấu hình kết nối  ({status})", true);
                 if (!showConnection) return;
 
@@ -144,22 +133,21 @@ namespace Abi.LevelCdn.Editor
                 SerializedObject serialized = new SerializedObject(settings);
                 serialized.Update();
 
-                EditorGUILayout.LabelField("Game dùng lúc chạy", EditorStyles.boldLabel);
-                EditorGUILayout.PropertyField(serialized.FindProperty(nameof(LevelCdnSettings.host)), new GUIContent("Host CDN"));
+                EditorGUILayout.LabelField("Chung", EditorStyles.boldLabel);
                 EditorGUILayout.PropertyField(serialized.FindProperty(nameof(LevelCdnSettings.gamePrefix)), new GUIContent("Prefix game"));
-                EditorGUILayout.PropertyField(serialized.FindProperty(nameof(LevelCdnSettings.bakedOnlyMaxLevel)), new GUIContent("Level đầu chỉ dùng bản bake"));
+                EditorGUILayout.PropertyField(serialized.FindProperty(nameof(LevelCdnSettings.bakedOnlyMaxLevel)), new GUIContent("Level đầu dùng bản bake", "Level 1 tới số này luôn dùng bản bake, không lấy từ server."));
 
                 GUILayout.Space(4);
-                EditorGUILayout.LabelField("Kho lưu trữ (upload)", EditorStyles.boldLabel);
-                SerializedProperty provider = serialized.FindProperty(nameof(LevelCdnSettings.provider));
-                EditorGUILayout.PropertyField(provider, new GUIContent("Loại kho"));
-                EditorGUILayout.PropertyField(serialized.FindProperty(nameof(LevelCdnSettings.bucketName)), new GUIContent("Bucket"));
-                EditorGUILayout.PropertyField(serialized.FindProperty(nameof(LevelCdnSettings.rcloneRemote)), new GUIContent("rclone remote"));
-                if (provider.enumValueIndex == (int)LevelCdnStorageProvider.S3Compatible)
-                {
-                    EditorGUILayout.PropertyField(serialized.FindProperty(nameof(LevelCdnSettings.s3Endpoint)), new GUIContent("S3 endpoint"));
-                    EditorGUILayout.PropertyField(serialized.FindProperty(nameof(LevelCdnSettings.s3Region)), new GUIContent("S3 region"));
-                }
+                EditorGUILayout.LabelField("Tải về từ đâu (game dùng lúc chạy)", EditorStyles.boldLabel);
+                DrawIdPopup(serialized.FindProperty(nameof(LevelCdnSettings.downloadSource)), "Nơi tải về", settings.DownloadSourceId,
+                    LevelDownloadSources.All.Select(s => s.Id).ToArray(), LevelDownloadSources.All.Select(s => s.DisplayName).ToArray());
+                LevelStorages.FindSourceGui(settings.DownloadSourceId)?.DrawConfig(serialized);
+
+                GUILayout.Space(4);
+                EditorGUILayout.LabelField("Upload lên đâu (chỉ tool dùng)", EditorStyles.boldLabel);
+                DrawIdPopup(serialized.FindProperty(nameof(LevelCdnSettings.uploadStorage)), "Kho upload", settings.UploadStorageId,
+                    LevelStorages.All.Select(s => s.Id).ToArray(), LevelStorages.All.Select(s => s.DisplayName).ToArray());
+                LevelStorages.FindGui(settings.UploadStorageId)?.DrawConfig(serialized);
 
                 GUILayout.Space(4);
                 EditorGUILayout.LabelField("File level của game", EditorStyles.boldLabel);
@@ -170,19 +158,26 @@ namespace Abi.LevelCdn.Editor
                 {
                     EditorUtility.SetDirty(settings);
                     LevelCdnSettings.ResetCache();
-                    RefreshRcloneStatus();
+                    RefreshStorageStatus();
                 }
 
-                if (!string.IsNullOrEmpty(settings.Host) && !settings.Host.StartsWith("https://"))
-                {
-                    EditorGUILayout.HelpBox("Host CDN nên bắt đầu bằng https:// (Android chặn http theo mặc định).", MessageType.Warning);
-                }
+                string mismatch = LevelCdnSetup.DescribeStorageMismatch();
+                if (mismatch != null) EditorGUILayout.HelpBox(mismatch, MessageType.Warning);
 
                 if (settings.LevelFolder.Length > 0 && !AssetDatabase.IsValidFolder(settings.LevelFolder))
                 {
                     EditorGUILayout.HelpBox($"Thư mục level '{settings.LevelFolder}' không tồn tại trong project.", MessageType.Error);
                 }
             }
+        }
+
+        // Id không còn khớp mục nào (package chứa kho đó đã bị gỡ) thì hiện ô trống, không tự đổi giá trị của người dùng.
+        private static void DrawIdPopup(SerializedProperty property, string label, string currentId, string[] ids, string[] names)
+        {
+            int current = System.Array.IndexOf(ids, currentId);
+            int picked = EditorGUILayout.Popup(label, current, names);
+            if (picked != current && picked >= 0) property.stringValue = ids[picked];
+            if (current < 0) EditorGUILayout.HelpBox($"Không tìm thấy '{currentId}' trong project. Chọn lại.", MessageType.Error);
         }
 
         private static void DrawFolderField(SerializedProperty property, string label)
@@ -212,191 +207,26 @@ namespace Abi.LevelCdn.Editor
         }
 
         // =========================================================
-        // Khoá truy cập kho (bí mật): ghi vào rclone.conf của máy
+        // Khoá truy cập kho (bí mật): mỗi loại kho tự vẽ và tự lưu trên máy
         // =========================================================
 
         private void DrawKeys(LevelCdnSettings settings)
         {
-            string remote = settings.RcloneRemote;
-            if (checkedRemoteName != remote) RefreshRcloneStatus();
-
+            bool ready = LevelCdnSetup.CheckMachine(out string error);
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
-                string status = rcloneInstalled != true
-                    ? "rclone: CHƯA CÀI"
-                    : remote.Length == 0 ? "chưa đặt tên rclone remote ở trên"
-                    : remoteConfigured == true ? $"rclone: OK, remote '{remote}' sẵn sàng" : $"rclone: đã cài, remote '{remote}' CHƯA cấu hình";
-                showKeys = EditorGUILayout.Foldout(showKeys, $"Khoá truy cập kho  ({status})", true);
-                if (!showKeys) return;
-
-                if (rcloneInstalled != true)
-                {
-                    DrawInstallRclone();
-                    return;
-                }
-
-                EditorGUILayout.LabelField($"rclone: {RcloneRunner.RclonePath}", EditorStyles.miniLabel);
-                if (remote.Length == 0 || settings.BucketName.Length == 0)
-                {
-                    EditorGUILayout.HelpBox("Nhập 'Bucket' và 'rclone remote' ở phần Cấu hình kết nối trước.", MessageType.Warning);
-                    return;
-                }
-
-                bool isR2 = settings.provider == LevelCdnStorageProvider.CloudflareR2;
-                if (isR2)
-                {
-                    EditorGUILayout.LabelField($"Lấy 3 giá trị từ Cloudflare: R2 > Manage R2 API Tokens (token Object Read & Write của bucket {settings.BucketName}).", EditorStyles.wordWrappedMiniLabel);
-                    accountId = EditorGUILayout.TextField("Account ID", accountId);
-                }
-                else
-                {
-                    EditorGUILayout.LabelField($"Access key của kho S3 tại {settings.s3Endpoint}, có quyền đọc ghi bucket {settings.BucketName}.", EditorStyles.wordWrappedMiniLabel);
-                    if (string.IsNullOrWhiteSpace(settings.s3Endpoint))
-                    {
-                        EditorGUILayout.HelpBox("Nhập 'S3 endpoint' ở phần Cấu hình kết nối trước.", MessageType.Warning);
-                    }
-                }
-
-                accessKey = EditorGUILayout.TextField("Access Key ID", accessKey);
-                secretKey = EditorGUILayout.PasswordField("Secret Access Key", secretKey);
-                EditorGUILayout.LabelField("Khoá chỉ được ghi vào rclone.conf của máy này, không lưu vào project hay git.", EditorStyles.miniLabel);
-
-                bool missing = string.IsNullOrWhiteSpace(accessKey) || string.IsNullOrWhiteSpace(secretKey)
-                               || (isR2 ? string.IsNullOrWhiteSpace(accountId) : string.IsNullOrWhiteSpace(settings.s3Endpoint));
-                using (new EditorGUILayout.HorizontalScope())
-                {
-                    using (new EditorGUI.DisabledScope(missing))
-                    {
-                        if (GUILayout.Button("Lưu khoá vào rclone", GUILayout.Height(26))) SaveRcloneConfig(settings);
-                    }
-
-                    using (new EditorGUI.DisabledScope(remoteConfigured != true))
-                    {
-                        if (GUILayout.Button("Test kết nối bucket", GUILayout.Height(26))) TestRcloneConnection(settings);
-                    }
-                }
+                string name = LevelCdnSetup.Storage?.DisplayName ?? settings.UploadStorageId;
+                showKeys = EditorGUILayout.Foldout(showKeys, $"Khoá truy cập kho  ({name}: {(ready ? "sẵn sàng" : "CHƯA sẵn sàng")})", true);
+                if (showKeys) LevelStorages.FindGui(settings.UploadStorageId)?.DrawMachineSetup(settings);
             }
 
-            if (remoteConfigured != true)
-            {
-                EditorGUILayout.HelpBox("Upload sẽ thất bại cho tới khi khoá truy cập kho được lưu ở trên.", MessageType.Warning);
-            }
+            if (!ready) EditorGUILayout.HelpBox($"Chưa upload được: {error}", MessageType.Warning);
         }
 
-        private void DrawInstallRclone()
+        private static void RefreshStorageStatus()
         {
-            bool isWindows = RcloneRunner.IsWindowsEditor;
-            string installCommand = isWindows ? "winget install Rclone.Rclone" : "brew install rclone";
-            EditorGUILayout.HelpBox(
-                "Chưa tìm thấy rclone trên máy.\n" +
-                (isWindows
-                    ? "Bấm 'Cài rclone' bên dưới (mở cửa sổ cmd chạy winget, chờ nó báo xong), "
-                    : $"Bấm nút bên dưới để copy lệnh '{installCommand}', dán vào Terminal chạy xong, ") +
-                "rồi quay lại bấm 'Kiểm tra lại'. Không cần khởi động lại Unity.",
-                MessageType.Warning);
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                if (isWindows)
-                {
-                    if (GUILayout.Button("Cài rclone (winget)", GUILayout.Height(26)))
-                    {
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                        {
-                            FileName = "cmd.exe",
-                            Arguments = "/k " + installCommand,
-                            UseShellExecute = true,
-                        });
-                    }
-                }
-                else if (GUILayout.Button("Copy lệnh cài (brew)", GUILayout.Height(26)))
-                {
-                    EditorGUIUtility.systemCopyBuffer = installCommand;
-                    EditorUtility.DisplayDialog("Cài rclone",
-                        $"Đã copy lệnh:\n{installCommand}\n\nMở Terminal, dán và chạy. Xong quay lại bấm 'Kiểm tra lại'.", "OK");
-                }
-
-                if (GUILayout.Button("Kiểm tra lại", GUILayout.Height(26))) RefreshRcloneStatus();
-            }
-        }
-
-        private static void RefreshRcloneStatus()
-        {
-            RcloneRunner.InvalidateCache();
             LevelCdnSettings settings = LevelCdnSetup.Settings;
-            string remote = settings != null ? settings.RcloneRemote : "";
-            checkedRemoteName = remote;
-            rcloneInstalled = RcloneRunner.RclonePath != null;
-            remoteConfigured = rcloneInstalled == true && remote.Length > 0
-                               && RcloneRunner.Run("listremotes", out string remotes)
-                               && remotes.Split('\n').Any(line => line.Trim() == remote + ":");
-        }
-
-        private void SaveRcloneConfig(LevelCdnSettings settings)
-        {
-            string id = accountId.Trim();
-            string key = accessKey.Trim();
-            string secret = secretKey.Trim();
-            string remote = settings.RcloneRemote;
-            bool isR2 = settings.provider == LevelCdnStorageProvider.CloudflareR2;
-
-            if (isR2 && id.Length != 32 &&
-                !EditorUtility.DisplayDialog("Khoá truy cập kho",
-                    $"Account ID thường là chuỗi hex 32 ký tự, bạn nhập {id.Length} ký tự.\nVẫn lưu?", "Lưu", "Huỷ"))
-            {
-                return;
-            }
-
-            string args;
-            if (isR2)
-            {
-                args = $"config create {remote} s3 provider=Cloudflare access_key_id={key} secret_access_key={secret} " +
-                       $"endpoint=https://{id}.r2.cloudflarestorage.com no_check_bucket=true";
-            }
-            else
-            {
-                string region = (settings.s3Region ?? "").Trim();
-                args = $"config create {remote} s3 provider=Other access_key_id={key} secret_access_key={secret} " +
-                       $"endpoint={settings.s3Endpoint.Trim()} no_check_bucket=true" +
-                       (region.Length > 0 ? $" region={region}" : "");
-            }
-
-            // KHÔNG Debug.Log args hay output của lệnh này: chúng chứa secret key.
-            bool saved;
-            string output;
-            try
-            {
-                saved = RcloneRunner.Run(args, out output);
-            }
-            finally
-            {
-                // Lưu được hay không cũng xoá khoá khỏi form: muốn thử lại thì nhập lại.
-                accessKey = "";
-                secretKey = "";
-            }
-
-            if (saved)
-            {
-                RefreshRcloneStatus();
-                EditorUtility.DisplayDialog("Khoá truy cập kho", $"Đã lưu remote '{remote}' vào rclone.conf.\nBấm 'Test kết nối bucket' để kiểm tra.", "OK");
-            }
-            else
-            {
-                string scrubbed = string.IsNullOrEmpty(secret) ? output : output.Replace(secret, "***");
-                EditorUtility.DisplayDialog("Khoá truy cập kho", $"Lưu thất bại:\n{scrubbed}", "OK");
-            }
-        }
-
-        private static void TestRcloneConnection(LevelCdnSettings settings)
-        {
-            if (RcloneRunner.Run($"lsjson {LevelCdn.BuildRemoteBucket(settings)} --max-depth 1", out string output))
-            {
-                EditorUtility.DisplayDialog("Test kết nối", $"Kết nối bucket {settings.BucketName} OK!", "OK");
-            }
-            else
-            {
-                EditorUtility.DisplayDialog("Test kết nối",
-                    $"Kết nối thất bại:\n{output}\n\nKiểm tra lại Access Key / Secret / Account ID (hoặc endpoint) và token có scope đúng bucket không.", "OK");
-            }
+            if (settings != null) LevelStorages.FindGui(settings.UploadStorageId)?.Refresh();
         }
 
         // =========================================================
@@ -412,8 +242,16 @@ namespace Abi.LevelCdn.Editor
                 EditorGUILayout.HelpBox(LevelCdnSetup.UnsupportedBuildTargetMessage, MessageType.Error);
             }
 
-            EditorGUILayout.LabelField("Catalog runtime", LevelCdnSetup.RuntimeCatalogUrl);
-            EditorGUILayout.LabelField("Upload tới", $"{settings.BucketName}/{LevelCdnSetup.UploadPrefix}/{target}");
+            EditorGUILayout.LabelField("Game tải catalog từ", LevelCdnSetup.RuntimeCatalogUrl, EditorStyles.wordWrappedLabel);
+            EditorGUILayout.LabelField("Upload tới", LevelCdnSetup.RemoteDest, EditorStyles.wordWrappedLabel);
+            using (new EditorGUI.DisabledScope(!settings.IsRuntimeConfigured))
+            {
+                if (GUILayout.Button(new GUIContent("Thử tải về", "Tải catalog qua đúng URL mà game dùng, để kiểm tra cấu hình nơi tải về.")))
+                {
+                    bool ok = LevelCdnSetup.TestDownload(out string message);
+                    EditorUtility.DisplayDialog("Thử tải về", (ok ? "" : "KHÔNG ĐẠT.\n\n") + message, "OK");
+                }
+            }
 
             int hostMax = LevelCdnSetup.GetHostMaxLevel();
             if (hostMax > 0)
@@ -455,7 +293,7 @@ namespace Abi.LevelCdn.Editor
                 long sizeKb = files.Sum(f => f.Length) / 1024;
                 EditorGUILayout.LabelField("ServerData", $"{files.Length} file, {sizeKb} KB, build lúc {Directory.GetLastWriteTime(dir):HH:mm dd/MM}");
 
-                if (!LevelUploadPlan.CanUpload(LevelCdnSetup.GetBuiltVariant(), LevelCdnSetup.Variant, out string reason))
+                if (!LevelCdnSetup.CheckServerData(out string reason))
                 {
                     EditorGUILayout.HelpBox(reason, MessageType.Warning);
                 }
@@ -470,7 +308,7 @@ namespace Abi.LevelCdn.Editor
         // Nút chính
         // =========================================================
 
-        private void DrawButtons(LevelCdnSettings settings)
+        private void DrawButtons()
         {
             bool uploading = LevelCdnSetup.IsUploading;
             if (!LevelCdnSetup.CheckBuildConfig(out string configError))
@@ -501,7 +339,7 @@ namespace Abi.LevelCdn.Editor
                         MessageType.Warning);
                 }
 
-                using (new EditorGUI.DisabledScope(!settings.IsUploadConfigured))
+                using (new EditorGUI.DisabledScope(!LevelCdnSetup.CheckMachine(out _)))
                 {
                     if (GUILayout.Button($"3. Upload lên kho  (bản {LevelCdnSetup.Variant})", GUILayout.Height(30)))
                     {
@@ -558,20 +396,21 @@ namespace Abi.LevelCdn.Editor
                 return;
             }
 
-            if (!LevelUploadPlan.CanUpload(LevelCdnSetup.GetBuiltVariant(), LevelCdnSetup.Variant, out string reason))
+            if (!LevelCdnSetup.CheckServerData(out string reason))
             {
                 EditorUtility.DisplayDialog("Upload", reason, "OK");
                 return;
             }
 
-            LevelCdnSettings settings = LevelCdnSetup.Settings;
             LevelCdnSetup.DescribeUpload(scope, out int fileCount, out long totalBytes);
             string scopeWarning = scope == LevelUploadScope.All
                 ? ""
                 : "\n\nCatalog luôn upload kèm. Chỉ dùng phạm vi này khi phần còn lại KHÔNG đổi so với lần upload trước.";
+            string mismatch = LevelCdnSetup.DescribeStorageMismatch();
+            string mismatchWarning = mismatch != null ? "\n\nCHÚ Ý: " + mismatch : "";
             if (!EditorUtility.DisplayDialog($"Upload, bản {LevelCdnSetup.Variant}",
                     $"Upload {fileCount} file ({totalBytes / 1024} KB), phạm vi: {LevelUploadPlan.ScopeLabel(scope)}\n\n" +
-                    $"ServerData/{LevelCdnSetup.ActiveBuildTargetName}  ->  {settings.BucketName}/{LevelCdnSetup.UploadPrefix}/{LevelCdnSetup.ActiveBuildTargetName}{scopeWarning}",
+                    $"ServerData/{LevelCdnSetup.ActiveBuildTargetName}  ->  {LevelCdnSetup.RemoteDest}{scopeWarning}{mismatchWarning}",
                     $"Upload bản {LevelCdnSetup.Variant}", "Huỷ"))
             {
                 return;
@@ -620,12 +459,18 @@ namespace Abi.LevelCdn.Editor
             string advice = localRevision != null && remoteRevision != null && localRevision != remoteRevision
                 ? $"Bản trên CDN build bằng Unity {remoteRevision}, bản này build bằng {localRevision}.\nNên: build lại bằng Unity {remoteRevision} rồi upload."
                 : "Nên: build lại cho ra đúng bundle đã có trên CDN (cùng phiên bản Unity, cùng setting Addressables).";
+            bool needsPurge = LevelCdnSetup.Storage.NeedsPurgeAfterOverwrite;
+            string consequence = needsPurge
+                ? "CDN cache bundle immutable 1 năm: ghi đè trên kho không cập nhật bản ở edge."
+                : "Máy đã tải bundle cũ giữ nó theo tên: gặp bản mới cùng tên sẽ lỗi \"CRC Mismatch\" và tạm chơi level bake.";
+            string purgeAdvice = needsPurge ? "\n\nNếu vẫn upload: phải purge cache các URL này trên CDN ngay sau khi upload xong." : "";
             if (EditorUtility.DisplayDialog("Upload — bundle sẽ bị ghi đè",
                     $"Trên CDN đã có {conflicts.Count} bundle CÙNG TÊN nhưng KHÁC nội dung:\n{names}\n\n" +
-                    "CDN cache bundle immutable 1 năm: ghi đè trên kho không cập nhật bản ở edge.\n\n" +
-                    $"{advice}\n\nNếu vẫn upload: phải purge cache các URL này trên CDN ngay sau khi upload xong.",
+                    $"{consequence}\n\n{advice}{purgeAdvice}",
                     "Huỷ upload", "Vẫn upload"))
                 return false;
+
+            if (!needsPurge) return true;
 
             List<string> urls = LevelCdnSetup.BuildPurgeUrls(conflicts);
             EditorGUIUtility.systemCopyBuffer = string.Join("\n", urls);
@@ -651,7 +496,7 @@ namespace Abi.LevelCdn.Editor
         // Dọn file cũ trên CDN
         // =========================================================
 
-        private void DrawCleanup(LevelCdnSettings settings)
+        private void DrawCleanup()
         {
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
@@ -672,7 +517,8 @@ namespace Abi.LevelCdn.Editor
                     InvalidateStaleScan("Đã đổi số ngày ân hạn, bấm 'Quét file cũ' lại.");
                 }
 
-                using (new EditorGUI.DisabledScope(LevelCdnSetup.IsUploading || remoteConfigured != true))
+                bool ready = LevelCdnSetup.CheckMachine(out string machineError);
+                using (new EditorGUI.DisabledScope(LevelCdnSetup.IsUploading || !ready))
                 {
                     using (new EditorGUILayout.HorizontalScope())
                     {
@@ -689,10 +535,7 @@ namespace Abi.LevelCdn.Editor
                     }
                 }
 
-                if (remoteConfigured != true)
-                {
-                    EditorGUILayout.HelpBox($"Cần lưu khoá cho remote '{settings.RcloneRemote}' ở phần Khoá truy cập kho trước.", MessageType.Warning);
-                }
+                if (!ready) EditorGUILayout.HelpBox(machineError, MessageType.Warning);
 
                 if (!string.IsNullOrEmpty(cleanupStatus))
                 {

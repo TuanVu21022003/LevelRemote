@@ -193,8 +193,6 @@ namespace Abi.LevelCdn.Tests
             settings = ScriptableObject.CreateInstance<LevelCdnSettings>();
             settings.host = "https://cdn.example.com/";
             settings.gamePrefix = "/MyGame/";
-            settings.bucketName = "my-bucket";
-            settings.rcloneRemote = "r2mygame:";
         }
 
         [TearDown]
@@ -204,23 +202,18 @@ namespace Abi.LevelCdn.Tests
         }
 
         [Test]
-        public void Urls_And_Remote_Paths_Are_Normalized()
+        public void Urls_Are_Normalized()
         {
             Assert.AreEqual("https://cdn.example.com/MyGame/Cheat/Android/catalog_levels.bin",
                 LevelCdn.BuildCatalogUrl(settings, LevelCdn.VariantCheat, "Android"));
             Assert.AreEqual("https://cdn.example.com/MyGame/Release/[BuildTarget]",
                 LevelCdn.BuildRemoteLoadPath(settings, LevelCdn.VariantRelease));
-            Assert.AreEqual("r2mygame:my-bucket/MyGame/Release/iOS",
-                LevelCdn.BuildRemoteDest(settings, LevelCdn.VariantRelease, "iOS"));
         }
 
         [Test]
         public void Configured_Flags()
         {
             Assert.IsTrue(settings.IsRuntimeConfigured);
-            Assert.IsTrue(settings.IsUploadConfigured);
-            settings.bucketName = " ";
-            Assert.IsFalse(settings.IsUploadConfigured);
             settings.host = "";
             Assert.IsFalse(settings.IsRuntimeConfigured);
         }

@@ -1,6 +1,6 @@
 # Level CDN
 
-Module cho game Unity tải level từ server (Cloudflare R2 hoặc kho S3 tương thích) mà không cần ra bản app mới.
+Module cho game Unity tải level từ server (Cloudflare R2, kho S3 tương thích, hoặc Unity Cloud Content Delivery) mà không cần ra bản app mới.
 Gồm phần chạy trong game (tải, cache, chọn nguồn level) và tool trong Editor (build, upload, dọn kho).
 
 Module là tuỳ chọn. Game chỉ nói chuyện với nó qua package `com.abi.levelremote.contract`; gỡ module ra thì game
@@ -26,7 +26,7 @@ vẫn biên dịch và chơi level bake như cũ.
 - Build profile có scripting define `CHEAT_ONLY` hoặc `RELEASE_ONLY`. Tool dùng define này để tách bản Cheat và
   Release trên server.
 - Build target Android hoặc iOS.
-- Máy build có [rclone](https://rclone.org). Cửa sổ tool có nút cài.
+- Chỉ khi upload lên R2 / S3: máy build có [rclone](https://rclone.org). Cửa sổ tool có nút cài. CCD không cần cài gì thêm.
 
 Game nào lệch khỏi các điều trên (level là prefab, tên file khác dạng) thì phải sửa module, không chỉ sửa phần gắn.
 
@@ -37,8 +37,8 @@ Cần cả hai package: `com.abi.levelremote.contract` và `com.abi.levelcdn`.
 **Qua git** (nên dùng khi có nhiều game): thêm vào `Packages/manifest.json`
 
 ```json
-"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.0.0",
-"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.0.0"
+"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.1.0",
+"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.1.0"
 ```
 
 **Copy tay**: chép hai thư mục vào `Packages/` của game.
@@ -152,24 +152,70 @@ Mở `Tools > Level CDN > Open Window`.
 
    | Ô | Ý nghĩa |
    |---|---|
-   | Host CDN | Địa chỉ công khai của kho, ví dụ `https://cdn.example.com` |
    | Prefix game | Thư mục riêng của game trên kho. Mỗi game một prefix khác nhau |
-   | Level đầu chỉ dùng bản bake | Mặc định 2 |
-   | Loại kho | Cloudflare R2 hoặc S3 tương thích |
-   | Bucket | Tên bucket |
-   | rclone remote | Tên cấu hình rclone trên máy, ví dụ `r2levels` |
-   | S3 endpoint, S3 region | Chỉ khi chọn S3 tương thích |
+   | Level đầu dùng bản bake | Level 1 tới số này luôn dùng bản bake. Mặc định 2 |
+   | Nơi tải về | Game lấy level từ đâu lúc chạy: host công khai, hoặc Unity CCD |
+   | Kho upload | Tool đẩy level lên đâu: Cloudflare R2, S3 tương thích, hoặc Unity CCD |
    | Thư mục level | Thư mục chứa các file `Level_{số}` |
    | Thư mục level test | Tuỳ chọn, xem mục Bộ level test |
 
-3. Mở phần **Khoá truy cập kho**, nhập Account ID (chỉ R2), Access Key ID, Secret Access Key rồi bấm
-   **Lưu khoá vào rclone**. Bấm **Test kết nối bucket** để kiểm tra.
+   Chọn xong thì các ô riêng của nơi tải và của kho đó hiện ra bên dưới; xem hai mục kế tiếp.
 
-Khoá chỉ được ghi vào `rclone.conf` của máy. Nó không vào project, không vào git, và form tự xoá sau khi lưu.
-Mỗi máy build nhập một lần cho mỗi rclone remote. Nhiều game dùng chung Host, Bucket và rclone remote thì không
-phải nhập lại khoá.
+3. Mở phần **Khoá truy cập kho**, nhập khoá, lưu, rồi bấm **Test kết nối bucket**.
+4. Sau lần upload đầu, bấm **Thử tải về**: tool tải catalog qua đúng URL mà game dùng.
 
-Khi chưa có asset `LevelCdnSettings`, hoặc chưa điền Host và Prefix, module không đăng ký và game chơi level bake.
+Khoá chỉ được ghi trên máy, không vào project, không vào git, và form tự xoá sau khi lưu.
+
+Khi chưa có asset `LevelCdnSettings`, hoặc chưa điền Prefix và thông tin của nơi tải về, module không đăng ký và
+game chơi level bake.
+
+### Cloudflare R2 / S3
+
+| Ô | Ý nghĩa |
+|---|---|
+| Host CDN (phần tải về) | Địa chỉ công khai của kho, ví dụ `https://cdn.example.com` |
+| Bucket | Tên bucket |
+| rclone remote | Tên cấu hình rclone trên máy, ví dụ `r2levels` |
+| S3 endpoint, S3 region | Chỉ khi chọn S3 tương thích |
+
+Khoá gồm Account ID (chỉ R2), Access Key ID, Secret Access Key, ghi vào `rclone.conf`. Mỗi máy build nhập một lần
+cho mỗi rclone remote; nhiều game dùng chung bucket và remote thì không phải nhập lại.
+
+### Unity Cloud Content Delivery (CCD)
+
+Trên Unity Dashboard:
+
+1. Bật Cloud Content Delivery, tạo một bucket và để **public**. Bucket private cần token nên game không tải được.
+2. Vào Administration > Service accounts, tạo một key và gán role **Cloud Content Delivery API Public Editor** cho
+   project.
+
+Trong cửa sổ tool, chọn CCD cho cả **Nơi tải về** và **Kho upload**:
+
+| Ô | Ý nghĩa |
+|---|---|
+| Project ID | GUID của project. Nút **Lấy từ project** điền sẵn nếu project đã liên kết Unity Services |
+| Environment | Tên environment, mặc định `production` |
+| Bucket ID | GUID của bucket, không phải tên |
+| Badge | Release mà game đọc, mặc định `latest` |
+
+Khoá gồm Key ID và Secret key, ghi ở `%APPDATA%/LevelCdn/ccd_credentials.json` dạng văn bản thường, mỗi Project ID
+một khoá. Máy CI có thể dùng biến môi trường `UGS_CLI_SERVICE_KEY_ID` và `UGS_CLI_SERVICE_SECRET_KEY` thay cho file.
+
+Mỗi lần upload đẩy file mới hoặc đã đổi, tạo một release, rồi gắn badge. Upload đứt giữa chừng thì người chơi vẫn
+ở release cũ; bấm upload lại là đẩy nốt. Badge có thể mất vài phút mới áp dụng.
+
+- Release chụp cả bucket. Badge `latest` luôn là release mới nhất, nên hai người upload cùng lúc lên một bucket
+  thì release của người này có thể chứa file dở dang của người kia. Upload lần lượt.
+- Addressables đặt tên cache catalog theo URL đã bỏ phần sau dấu `?`, nên Cheat và Release cùng bucket, cùng badge
+  dùng chung một tên cache. Có mạng thì tự sửa; chỉ khi cài đè bản này lên bản kia rồi mở lúc mất mạng mới có thể
+  đọc nhầm. Cần tránh hẳn thì dùng bucket hoặc badge riêng.
+
+### Đổi kho
+
+- URL tải được ghi cứng vào catalog lúc build. Đổi nơi tải về thì phải **Build Levels** lại; tool chặn upload nếu
+  quên.
+- App đã phát hành vẫn đọc nơi tải cũ. Còn người chơi bản cũ thì còn phải upload lên kho cũ.
+- Cửa sổ cảnh báo khi kho upload và nơi tải về không khớp nhau. Lệch chỉ đúng trong lúc chuyển kho.
 
 ## Đẩy level lên server
 
@@ -182,7 +228,7 @@ Chọn build profile Cheat hoặc Release, target Android hoặc iOS, rồi tron
 Nút **Build Levels + Upload** làm bước 2 và 3 liền nhau. Level mới tới tay người chơi ở lần mở app hoặc lần về
 Home kế tiếp, trên mọi bản app đang phát hành.
 
-File trên kho nằm ở `{bucket}/{prefix}/{Cheat|Release}/{Android|iOS}/`. Mỗi tổ hợp bản và nền tảng phải build và
+File trên kho nằm ở `{prefix}/{Cheat|Release}/{Android|iOS}/`. Mỗi tổ hợp bản và nền tảng phải build và
 upload riêng.
 
 Build Levels đổi tạm cài đặt Addressables của game rồi trả lại. Nếu Unity tắt giữa chừng, cửa sổ báo đỏ kèm nút
@@ -201,6 +247,24 @@ trên server.
 Đặt file vào `{Thư mục level test}/{TênBộ}/Level_{số}`. Chúng được build và upload cùng level gốc. Game bật một bộ
 bằng cách trả tên bộ ở `ILevelHost.RemoteTestVersion` (thường đọc từ Remote Config), và trả
 `IsRemoteConfigLoaded = false` cho tới khi Remote Config nạp xong. Level nào bộ test không có thì dùng level gốc.
+
+## Thêm một loại kho
+
+Không phải sửa code có sẵn. Viết trong một asmdef Editor tham chiếu `Abi.LevelCdn` và `Abi.LevelCdn.Editor`:
+
+1. Một class cài `ILevelStorage`, có constructor public không tham số. Cửa sổ tự tìm thấy và liệt kê.
+2. Một class cài `ILevelStorageGui` cùng `StorageId`, để vẽ ô cấu hình và form khoá.
+
+Kho đọc được qua một địa chỉ công khai thì trả `DownloadSourceId = HostDownloadSource.SourceId` là đủ. Nếu URL tải
+có dạng riêng, viết thêm một `ILevelDownloadSource` ở phía runtime (kèm `ILevelDownloadSourceGui` ở Editor) rồi gọi
+`LevelDownloadSources.Register` ở `SubsystemRegistration` cho game và `[InitializeOnLoadMethod]` cho Editor.
+
+`Id` được lưu trong `LevelCdnSettings`, nên đã dùng thì không đổi.
+
+## Nâng từ 1.0
+
+Asset `LevelCdnSettings` cũ dùng tiếp được: tải về từ host, upload lên đúng loại kho đã chọn. Phải bấm
+**Build Levels** một lần trước khi upload, vì bản build cũ chưa ghi nơi tải về.
 
 ## Thử trong Editor
 

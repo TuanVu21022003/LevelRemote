@@ -69,7 +69,7 @@ namespace Abi.LevelCdn.Tests
         [Test]
         public void Upload_Steps_Are_Bundles_Then_Bin_Then_Hash()
         {
-            List<string> steps = LevelUploadPlan.BuildUploadSteps("C:/ServerData/Android", "remote:bucket/Game/Cheat/Android", LevelUploadScope.All);
+            List<string> steps = RcloneUploadSteps.Build("C:/ServerData/Android", "remote:bucket/Game/Cheat/Android", LevelUploadScope.All);
             Assert.AreEqual(3, steps.Count);
             StringAssert.Contains("*.bundle", steps[0]);
             StringAssert.Contains("immutable", steps[0]);

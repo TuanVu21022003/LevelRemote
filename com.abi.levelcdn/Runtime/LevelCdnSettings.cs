@@ -2,7 +2,9 @@ using UnityEngine;
 
 namespace Abi.LevelCdn
 {
-    /// <summary>Loại kho lưu trữ mà rclone đẩy level lên. Chỉ tool editor dùng.</summary>
+    /// <summary>
+    /// Loại kho của bản 1.0. Chỉ còn để đọc asset cũ; từ 1.1 kho upload chọn bằng <see cref="LevelCdnSettings.uploadStorage"/>.
+    /// </summary>
     public enum LevelCdnStorageProvider
     {
         /// <summary>Cloudflare R2: endpoint suy ra từ Account ID.</summary>
@@ -14,14 +16,20 @@ namespace Abi.LevelCdn
 
     /// <summary>
     /// Cấu hình của module, lưu thành asset trong một thư mục Resources (tool tự tạo ở Assets/Resources/) và commit vào git.
-    /// Mọi giá trị ở đây đều công khai. Khoá bí mật (Access Key, Secret) KHÔNG nằm ở đây: tool chỉ ghi chúng vào
-    /// rclone.conf của máy.
+    /// Mọi giá trị ở đây đều công khai. Khoá bí mật (Access Key, Secret) KHÔNG nằm ở đây: tool chỉ ghi chúng
+    /// trên máy build (rclone.conf, hoặc file khoá CCD trong thư mục người dùng).
     /// </summary>
     public class LevelCdnSettings : ScriptableObject
     {
         public const string ResourceName = "LevelCdnSettings";
 
-        [Header("CDN (game dùng lúc chạy)")]
+        public const string StorageR2 = "r2";
+        public const string StorageS3 = "s3";
+
+        [Header("Tải về (game dùng lúc chạy)")]
+        [Tooltip("Id của nơi game tải level về (xem LevelDownloadSources). Trống = host.")]
+        public string downloadSource = "";
+
         [Tooltip("Địa chỉ công khai của CDN, ví dụ https://cdn-mygame.example.com (không có dấu / ở cuối).")]
         public string host = "";
 
@@ -32,6 +40,10 @@ namespace Abi.LevelCdn
         public int bakedOnlyMaxLevel = 2;
 
         [Header("Upload (chỉ tool editor dùng)")]
+        [Tooltip("Id của kho nhận file upload. Trống = suy từ 'provider' của bản 1.0.")]
+        public string uploadStorage = "";
+
+        [HideInInspector]
         public LevelCdnStorageProvider provider = LevelCdnStorageProvider.CloudflareR2;
 
         [Tooltip("Tên bucket chứa level.")]
@@ -45,6 +57,9 @@ namespace Abi.LevelCdn
 
         [Tooltip("Chỉ với S3 tương thích: region của bucket, ví dụ ap-southeast-1. Để trống nếu kho không cần.")]
         public string s3Region = "";
+
+        [Header("Unity Cloud Content Delivery")]
+        public CcdSettings ccd = new CcdSettings();
 
         [Tooltip("Thư mục chứa file Level_{n} của game, ví dụ Assets/_Game/TextAssets/NewLevel/Encrypt/ANDROID.")]
         public string levelFolder = "";
@@ -64,11 +79,27 @@ namespace Abi.LevelCdn
 
         public string TestLevelFolder => (testLevelFolder ?? "").Trim().Replace('\\', '/').TrimEnd('/');
 
-        /// <summary>Đủ thông tin để game nạp catalog từ CDN.</summary>
-        public bool IsRuntimeConfigured => Host.Length > 0 && GamePrefix.Length > 0;
+        public CcdSettings Ccd => ccd ?? (ccd = new CcdSettings());
 
-        /// <summary>Đủ thông tin để tool upload.</summary>
-        public bool IsUploadConfigured => IsRuntimeConfigured && BucketName.Length > 0 && RcloneRemote.Length > 0;
+        /// <summary>Id nơi tải về; asset của bản 1.0 chưa có trường này thì dùng host như cũ.</summary>
+        public string DownloadSourceId => string.IsNullOrWhiteSpace(downloadSource) ? HostDownloadSource.SourceId : downloadSource.Trim();
+
+        /// <summary>Id kho upload; asset của bản 1.0 chưa có trường này thì lấy theo provider.</summary>
+        public string UploadStorageId => !string.IsNullOrWhiteSpace(uploadStorage) ? uploadStorage.Trim()
+            : provider == LevelCdnStorageProvider.S3Compatible ? StorageS3 : StorageR2;
+
+        /// <summary>Nơi game tải level; null khi id trong settings không khớp nơi nào đã đăng ký.</summary>
+        public ILevelDownloadSource DownloadSource => LevelDownloadSources.Find(DownloadSourceId);
+
+        /// <summary>Đủ thông tin để game nạp catalog từ nơi tải đang chọn.</summary>
+        public bool IsRuntimeConfigured
+        {
+            get
+            {
+                ILevelDownloadSource source = DownloadSource;
+                return GamePrefix.Length > 0 && source != null && source.IsConfigured(this);
+            }
+        }
 
         private static LevelCdnSettings cached;
 

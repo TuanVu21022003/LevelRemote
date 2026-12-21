@@ -130,7 +130,7 @@ namespace Abi.LevelCdn.Editor
             return settings;
         }
 
-        /// <summary>Đủ cấu hình để đánh entry và build: có settings, host, prefix, thư mục level.</summary>
+        /// <summary>Đủ cấu hình để đánh entry và build: có settings, prefix, nơi tải về, thư mục level.</summary>
         public static bool CheckBuildConfig(out string error)
         {
             LevelCdnSettings settings = Settings;
@@ -142,7 +142,9 @@ namespace Abi.LevelCdn.Editor
 
             if (!settings.IsRuntimeConfigured)
             {
-                error = "LevelCdnSettings chưa có 'Host CDN' hoặc 'Prefix game'. Nhập trong Tools/Level CDN/Open Window.";
+                error = settings.DownloadSource == null
+                    ? $"Không có nơi tải về nào tên '{settings.DownloadSourceId}'. Chọn lại trong Tools/Level CDN/Open Window."
+                    : $"LevelCdnSettings chưa có 'Prefix game', hoặc chưa đủ thông tin cho nơi tải về '{settings.DownloadSource.DisplayName}'. Nhập trong Tools/Level CDN/Open Window.";
                 return false;
             }
 
@@ -156,7 +158,17 @@ namespace Abi.LevelCdn.Editor
             return true;
         }
 
-        /// <summary>Đủ cấu hình để nói chuyện với kho: thêm bucket và tên rclone remote.</summary>
+        /// <summary>Kho upload đang chọn trong settings; null khi chưa có settings hoặc id không khớp kho nào.</summary>
+        public static ILevelStorage Storage
+        {
+            get
+            {
+                LevelCdnSettings settings = Settings;
+                return settings != null ? LevelStorages.Find(settings.UploadStorageId) : null;
+            }
+        }
+
+        /// <summary>Đủ cấu hình công khai để nói chuyện với kho upload đang chọn. Khoá trên máy: <see cref="CheckMachine"/>.</summary>
         public static bool CheckUploadConfig(out string error)
         {
             LevelCdnSettings settings = Settings;
@@ -166,14 +178,39 @@ namespace Abi.LevelCdn.Editor
                 return false;
             }
 
-            if (!settings.IsUploadConfigured)
+            ILevelStorage storage = Storage;
+            if (storage == null)
             {
-                error = "LevelCdnSettings chưa đủ 'Host CDN', 'Prefix game', 'Bucket' và 'rclone remote'. Nhập trong Tools/Level CDN/Open Window.";
+                error = $"Không có kho upload nào tên '{settings.UploadStorageId}'. Chọn lại trong Tools/Level CDN/Open Window.";
                 return false;
             }
 
-            error = null;
-            return true;
+            if (settings.GamePrefix.Length == 0)
+            {
+                error = "LevelCdnSettings chưa có 'Prefix game'. Nhập trong Tools/Level CDN/Open Window.";
+                return false;
+            }
+
+            return storage.CheckConfig(settings, out error);
+        }
+
+        /// <summary>Máy này có đủ công cụ và khoá cho kho đang chọn chưa.</summary>
+        public static bool CheckMachine(out string error)
+        {
+            return CheckUploadConfig(out error) && Storage.CheckMachine(Settings, out error);
+        }
+
+        /// <summary>
+        /// Lời cảnh báo khi game tải về từ một nơi không đọc kho đang upload (ví dụ upload lên CCD nhưng game tải từ host); null
+        /// khi khớp. Chỉ cảnh báo: lúc chuyển kho, hoặc khi có CDN tự đồng bộ giữa hai kho, cấu hình lệch là cố ý.
+        /// </summary>
+        public static string DescribeStorageMismatch()
+        {
+            LevelCdnSettings settings = Settings;
+            ILevelStorage storage = Storage;
+            if (storage == null || settings.DownloadSource == null || storage.DownloadSourceId == settings.DownloadSourceId) return null;
+            return $"Upload lên '{storage.DisplayName}' nhưng game tải về từ '{settings.DownloadSource.DisplayName}'. " +
+                   "Người chơi sẽ KHÔNG thấy level vừa upload, trừ khi có gì đó tự đồng bộ hai kho.";
         }
 
         /// <summary>Tên build target đang active, đúng như Addressables thay vào [BuildTarget] (ServerData/[BuildTarget]).</summary>
@@ -203,25 +240,11 @@ namespace Abi.LevelCdn.Editor
             }
         }
 
-        public static string UploadPrefix
-        {
-            get
-            {
-                LevelCdnSettings settings = Settings;
-                return HasVariant && IsUsable(settings) ? LevelCdn.BuildUploadPrefix(settings, Variant) : "";
-            }
-        }
+        /// <summary>Thư mục trên kho cho variant + platform hiện tại. Chỉ gọi khi CheckUploadConfig và CheckVariantAndTarget đã qua.</summary>
+        private static LevelStorageTarget Target => new LevelStorageTarget(Settings, Variant, ActiveBuildTargetName);
 
-        public static string RemoteDest
-        {
-            get
-            {
-                LevelCdnSettings settings = Settings;
-                return HasVariant && settings != null && settings.IsUploadConfigured
-                    ? LevelCdn.BuildRemoteDest(settings, Variant, ActiveBuildTargetName)
-                    : "";
-            }
-        }
+        /// <summary>Đích upload dạng người đọc được; "" khi chưa đủ cấu hình.</summary>
+        public static string RemoteDest => HasVariant && CheckUploadConfig(out _) ? Storage.Describe(Target) : "";
 
         public static string ServerDataDir =>
             Path.Combine(Path.GetDirectoryName(Application.dataPath), "ServerData", ActiveBuildTargetName);
@@ -255,12 +278,25 @@ namespace Abi.LevelCdn.Editor
         // ================= VARIANT MARKER =====================
         // ======================================================
 
-        /// <summary>ServerData hiện tại được build cho bản nào; null nếu chưa build hoặc build lỗi.</summary>
-        public static string GetBuiltVariant() => ReadMarker(MarkerPath);
+        // Dòng 1: variant. Dòng 2: Remote.LoadPath đã ghi vào catalog (từ 1.1).
 
-        private static string ReadMarker(string path)
+        /// <summary>ServerData hiện tại được build cho bản nào; null nếu chưa build hoặc build lỗi.</summary>
+        public static string GetBuiltVariant() => ReadMarkerLine(MarkerPath, 0);
+
+        /// <summary>ServerData có đúng là của variant và nơi tải về hiện tại không.</summary>
+        public static bool CheckServerData(out string reason)
         {
-            return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+            LevelCdnSettings settings = Settings;
+            return LevelUploadPlan.CanUpload(GetBuiltVariant(), Variant, out reason) &&
+                   LevelUploadPlan.IsBuiltForLoadPath(ReadMarkerLine(MarkerPath, 1),
+                       settings != null ? LevelCdn.BuildRemoteLoadPath(settings, Variant) : "", out reason);
+        }
+
+        private static string ReadMarkerLine(string path, int line)
+        {
+            if (!File.Exists(path)) return null;
+            string[] lines = File.ReadAllLines(path);
+            return line < lines.Length ? lines[line].Trim() : null;
         }
 
         private static void ClearMarker(string path)
@@ -279,7 +315,7 @@ namespace Abi.LevelCdn.Editor
         {
             string directory = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            File.WriteAllText(path, Variant ?? "");
+            File.WriteAllText(path, $"{Variant}\n{LevelCdn.BuildRemoteLoadPath(Settings, Variant)}\n");
         }
 
         // Bundle tên theo hash nên file cũ trong ServerData không bao giờ bị ghi đè; dọn trước mỗi lần build
@@ -837,11 +873,10 @@ namespace Abi.LevelCdn.Editor
         // ================== UPLOAD LÊN KHO ====================
         // ======================================================
 
-        private static System.Diagnostics.Process uploadProcess;
-        private static readonly Queue<string> uploadStepArgs = new Queue<string>();
+        private static ILevelUploadJob uploadJob;
         private static Action<bool, string> uploadFinished;
 
-        public static bool IsUploading => (uploadProcess != null && !uploadProcess.HasExited) || uploadStepArgs.Count > 0;
+        public static bool IsUploading => uploadJob != null;
 
         /// <summary>Số file và dung lượng sẽ upload theo phạm vi, để cửa sổ hỏi xác nhận.</summary>
         public static void DescribeUpload(LevelUploadScope scope, out int fileCount, out long totalBytes)
@@ -859,7 +894,7 @@ namespace Abi.LevelCdn.Editor
 
         /// <summary>
         /// Bắt đầu upload, KHÔNG hỏi xác nhận (nơi gọi chịu trách nhiệm hỏi, kể cả chốt chặn ghi đè CheckOverwrite).
-        /// Chạy nền ba bước: bundle, catalog .bin, catalog .hash. false kèm message khi chưa đủ điều kiện; onFinished báo kết quả.
+        /// Chạy nền theo thứ tự bundle, catalog .bin, catalog .hash. false kèm message khi chưa đủ điều kiện; onFinished báo kết quả.
         /// </summary>
         public static bool StartUpload(LevelUploadScope scope, Action<bool, string> onFinished, out string message)
         {
@@ -871,13 +906,8 @@ namespace Abi.LevelCdn.Editor
 
             if (!CheckUploadConfig(out message)) return false;
             if (!CheckVariantAndTarget(out message)) return false;
-            if (!LevelUploadPlan.CanUpload(GetBuiltVariant(), Variant, out message)) return false;
-
-            if (RcloneRunner.RclonePath == null)
-            {
-                message = "Chưa tìm thấy rclone trên máy. Mở phần 'Khoá truy cập kho' trong cửa sổ Level CDN để cài.";
-                return false;
-            }
+            if (!CheckServerData(out message)) return false;
+            if (!CheckMachine(out message)) return false;
 
             DescribeUpload(scope, out int fileCount, out long totalBytes);
             if (fileCount == 0)
@@ -886,95 +916,35 @@ namespace Abi.LevelCdn.Editor
                 return false;
             }
 
-            uploadStepArgs.Clear();
-            foreach (string step in LevelUploadPlan.BuildUploadSteps(ServerDataDir, RemoteDest, scope))
-            {
-                uploadStepArgs.Enqueue(step);
-            }
-
             uploadFinished = onFinished;
             Debug.Log($"[LevelCdnUpload] Bắt đầu upload bản {Variant} ({LevelUploadPlan.ScopeLabel(scope)}): {fileCount} file, {totalBytes / 1024} KB -> {RemoteDest}");
             message = "";
-            StartNextUploadStep();
+            uploadJob = Storage.StartUpload(Target, ServerDataDir, scope);
+            EditorApplication.update += WatchUpload;
             return true;
         }
 
-        private static void FinishUpload(bool ok, string message)
+        private static void WatchUpload()
         {
-            uploadStepArgs.Clear();
-            uploadProcess = null;
-            if (ok) Debug.Log($"[LevelCdnUpload] {message}");
-            else Debug.LogError($"[LevelCdnUpload] {message}");
+            uploadJob.Tick();
+            if (!uploadJob.IsDone) return;
+
+            EditorApplication.update -= WatchUpload;
+            ILevelUploadJob finished = uploadJob;
+            uploadJob = null;
+            if (finished.Succeeded) Debug.Log($"[LevelCdnUpload] {finished.Message}");
+            else Debug.LogError($"[LevelCdnUpload] {finished.Message}");
             Action<bool, string> callback = uploadFinished;
             uploadFinished = null;
-            callback?.Invoke(ok, message);
-        }
-
-        private static void StartNextUploadStep()
-        {
-            if (uploadStepArgs.Count == 0)
-            {
-                FinishUpload(true, "Upload thành công.");
-                return;
-            }
-
-            System.Diagnostics.ProcessStartInfo info = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = RcloneRunner.RclonePath,
-                Arguments = uploadStepArgs.Dequeue(),
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            };
-
-            try
-            {
-                uploadProcess = System.Diagnostics.Process.Start(info);
-            }
-            catch (Exception e)
-            {
-                FinishUpload(false, $"Không chạy được rclone: {e.Message}");
-                return;
-            }
-
-            uploadProcess.OutputDataReceived += (_, e) =>
-            {
-                if (!string.IsNullOrEmpty(e.Data)) Debug.Log($"[LevelCdnUpload] {e.Data}");
-            };
-            uploadProcess.ErrorDataReceived += (_, e) =>
-            {
-                // rclone -v ghi stats / log qua stderr, không phải lỗi thật; lỗi thật quyết định bằng exit code.
-                if (!string.IsNullOrEmpty(e.Data)) Debug.Log($"[LevelCdnUpload] {e.Data}");
-            };
-            uploadProcess.BeginOutputReadLine();
-            uploadProcess.BeginErrorReadLine();
-
-            EditorApplication.update += WatchUploadProcess;
-        }
-
-        private static void WatchUploadProcess()
-        {
-            if (uploadProcess == null || !uploadProcess.HasExited) return;
-
-            EditorApplication.update -= WatchUploadProcess;
-            int exitCode = uploadProcess.ExitCode;
-            uploadProcess = null;
-
-            if (exitCode != 0)
-            {
-                FinishUpload(false, $"Upload THẤT BẠI (rclone exit {exitCode}). Xem log [LevelCdnUpload] phía trên.");
-                return;
-            }
-
-            StartNextUploadStep();
+            callback?.Invoke(finished.Succeeded, finished.Message);
         }
 
         // ======================================================
         // ============ CHỐT CHẶN GHI ĐÈ BUNDLE TRÊN CDN =========
         // ======================================================
-        // Bundle được cache immutable 1 năm ở CDN: ghi đè một bundle cùng tên khác nội dung trên kho không cập nhật bản ở
+        // Với kho sau CDN, bundle được cache immutable 1 năm: ghi đè một bundle cùng tên khác nội dung trên kho không cập nhật bản ở
         // edge, người chơi nhận bundle cũ với CRC mới trong catalog -> "CRC Mismatch".
+        // Kho có phiên bản (CCD) không dính cache ở edge, nhưng máy đã tải bundle cũ vẫn gặp đúng lỗi đó.
 
         public static List<string> BuildPurgeUrls(IEnumerable<string> bundleNames)
         {
@@ -1016,7 +986,7 @@ namespace Abi.LevelCdn.Editor
             int read;
             using (FileStream stream = File.OpenRead(Path.Combine(ServerDataDir, conflicts[0]))) read = stream.Read(buffer, 0, buffer.Length);
             localRevision = LevelUploadPlan.ParseUnityRevision(System.Text.Encoding.ASCII.GetString(buffer, 0, read));
-            if (RcloneRunner.RunSplit($"cat --count 64 \"{RemoteDest}/{conflicts[0]}\"", out string head, out _))
+            if (Storage.TryReadText(Target, conflicts[0], 64, out string head, out _))
                 remoteRevision = LevelUploadPlan.ParseUnityRevision(head);
             return true;
         }
@@ -1024,14 +994,8 @@ namespace Abi.LevelCdn.Editor
         // ======================================================
         // ============== DỌN FILE CŨ TRÊN CDN ==================
         // ======================================================
-        // Upload dùng `rclone copy` nên không bao giờ xoá trên đích; bundle tên theo hash nên mỗi lần sửa level là một chunk
-        // mới nằm cạnh chunk cũ. Không dùng `rclone sync` vì nó xoá ngay trong bước bundle, trước khi catalog mới lên.
-
-        [Serializable]
-        private class RemoteFileList
-        {
-            public RemoteFileInfo[] items;
-        }
+        // Upload không bao giờ xoá trên đích; bundle tên theo hash nên mỗi lần sửa level là một chunk mới nằm cạnh chunk cũ.
+        // Dọn là bước riêng, làm sau, vì xoá trong lúc upload là xoá trước khi catalog mới lên.
 
         /// <summary>Liệt kê file đang có trên CDN của variant + platform hiện tại. withMd5 = true lấy kèm MD5 (chốt chặn ghi đè).</summary>
         public static bool TryListRemoteFiles(out List<RemoteFileInfo> files, out string error, bool withMd5 = false)
@@ -1040,34 +1004,7 @@ namespace Abi.LevelCdn.Editor
             if (!CheckUploadConfig(out error)) return false;
             if (!CheckVariantAndTarget(out error)) return false;
 
-            string hashArgs = withMd5 ? " --hash --hash-type md5" : "";
-            if (!RcloneRunner.RunSplit($"lsjson \"{RemoteDest}\" --files-only{hashArgs}", out string stdout, out string stderr, 60000))
-            {
-                error = string.IsNullOrEmpty(stderr) ? stdout : stderr;
-                return false;
-            }
-
-            string json = stdout.Trim();
-            if (string.IsNullOrEmpty(json) || json == "[]") return true;
-
-            try
-            {
-                RemoteFileList list = JsonUtility.FromJson<RemoteFileList>("{\"items\":" + json + "}");
-                if (list?.items != null)
-                {
-                    foreach (RemoteFileInfo file in list.items)
-                    {
-                        if (file != null && !file.IsDir && !string.IsNullOrEmpty(file.Path)) files.Add(file);
-                    }
-                }
-
-                return true;
-            }
-            catch (Exception e)
-            {
-                error = $"Không parse được output lsjson: {e.Message}";
-                return false;
-            }
+            return Storage.TryListFiles(Target, withMd5, out files, out error);
         }
 
         /// <summary>
@@ -1085,12 +1022,12 @@ namespace Abi.LevelCdn.Editor
                 return null;
             }
 
-            if (!LevelUploadPlan.CanUpload(GetBuiltVariant(), Variant, out error)) return null;
+            if (!CheckServerData(out error)) return null;
 
             // ServerData phải chính là thứ đang chạy trên CDN, nếu không bundle đang dùng sẽ bị coi là rác.
             string hashPath = Path.Combine(ServerDataDir, LevelCdn.CatalogHashFileName);
             string localHash = File.Exists(hashPath) ? File.ReadAllText(hashPath) : "";
-            RcloneRunner.RunSplit($"cat \"{RemoteDest}/{LevelCdn.CatalogHashFileName}\"", out string remoteHash, out _, 60000);
+            Storage.TryReadText(Target, LevelCdn.CatalogHashFileName, 0, out string remoteHash, out _);
             if (!LevelUploadPlan.CanClean(localHash, remoteHash, out error)) return null;
 
             List<string> current = Directory.GetFiles(ServerDataDir).Select(Path.GetFileName).ToList();
@@ -1136,36 +1073,42 @@ namespace Abi.LevelCdn.Editor
 
             if (toDelete.Count == 0) return true;
 
-            bool ok = RunRcloneDelete(toDelete, out output);
+            bool ok = Storage.DeleteFiles(Target, toDelete, out output);
+            Debug.Log($"[LevelCdnCleanup] Xoá {(ok ? "xong" : "LỖI")} ({toDelete.Count} file)\n{output}");
             if (ok) deleted = toDelete.Count;
             return ok;
         }
 
-        /// <summary>Xoá đúng danh sách bằng --files-from. Chỉ gọi với danh sách vừa được kiểm tra lại.</summary>
-        private static bool RunRcloneDelete(List<RemoteFileInfo> files, out string output)
-        {
-            output = "";
-            if (files == null || files.Count == 0) return true;
+        // ======================================================
+        // ================== THỬ NƠI TẢI VỀ ====================
+        // ======================================================
 
-            string listPath = Path.Combine(Path.GetTempPath(), $"levelcdn_cleanup_{DateTime.Now:yyyyMMdd_HHmmss}.txt");
-            File.WriteAllLines(listPath, files.Select(f => f.Path));
-            try
+        /// <summary>
+        /// Tải catalog .hash qua đúng URL mà game dùng, rồi so với ServerData. false = game sẽ không tải được gì từ nơi này.
+        /// </summary>
+        public static bool TestDownload(out string message)
+        {
+            LevelCdnSettings settings = Settings;
+            if (!HasVariant || !IsUsable(settings))
             {
-                bool ok = RcloneRunner.Run($"delete \"{RemoteDest}\" --files-from \"{listPath}\" -v", out output, 300000);
-                Debug.Log($"[LevelCdnCleanup] rclone delete exit={(ok ? 0 : 1)} ({files.Count} file)\n{output}");
-                return ok;
+                message = HasVariant ? "Chưa đủ cấu hình nơi tải về." : NoVariantMessage;
+                return false;
             }
-            finally
+
+            string url = $"{LevelCdn.BuildPublicBaseUrl(settings, Variant, ActiveBuildTargetName)}/{LevelCdn.CatalogHashFileName}";
+            if (!PublicUrlReader.TryRead(url, 0, out string remoteHash, out string error))
             {
-                try
-                {
-                    File.Delete(listPath);
-                }
-                catch
-                {
-                    // file tạm, hệ điều hành tự dọn
-                }
+                message = $"Không tải được catalog: {error}\n{url}\n\nChưa upload lần nào cho bản này, hoặc cấu hình nơi tải về sai.";
+                return false;
             }
+
+            string hashPath = Path.Combine(ServerDataDir, LevelCdn.CatalogHashFileName);
+            string localHash = File.Exists(hashPath) ? File.ReadAllText(hashPath) : "";
+            message = $"Tải được catalog (hash {remoteHash.Trim()}).\n{url}\n\n" +
+                      (LevelUploadPlan.CanClean(localHash, remoteHash, out _)
+                          ? "Đúng là bản build đang có trên máy này."
+                          : "Khác bản build trên máy này: chưa upload, máy khác upload, hoặc CDN / badge chưa cập nhật (tối đa khoảng 5 phút).");
+            return true;
         }
 
         // ======================================================
@@ -1195,7 +1138,7 @@ namespace Abi.LevelCdn.Editor
             int serverFiles = Directory.Exists(ServerDataDir) ? Directory.GetFiles(ServerDataDir).Length : 0;
             Debug.Log($"[LevelCdnStatus] variant={Variant ?? "(none)"} target={ActiveBuildTargetName} levelsLayout={IsLevelsLayoutActive} " +
                       $"main={mainCount} test={testCount} hostMax={GetHostMaxLevel()} settings={(Settings != null ? "ok" : "(none)")} " +
-                      $"serverData={serverFiles} built={GetBuiltVariant() ?? "(none)"} url={RuntimeCatalogUrl} rclone={RcloneRunner.RclonePath ?? "(none)"}");
+                      $"serverData={serverFiles} built={GetBuiltVariant() ?? "(none)"} url={RuntimeCatalogUrl} upload={RemoteDest} machine={(CheckMachine(out string machineError) ? "ok" : machineError)}");
         }
     }
 }
