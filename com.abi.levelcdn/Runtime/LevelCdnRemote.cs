@@ -46,7 +46,7 @@ namespace Abi.LevelCdn
         {
             try
             {
-                await LevelCdnProvider.WaitCatalogForFirstLevelAsync();
+                await LevelCdnProvider.PrepareForFirstLevelAsync();
             }
             catch (Exception e)
             {

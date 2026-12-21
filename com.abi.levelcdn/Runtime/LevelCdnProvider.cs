@@ -24,9 +24,9 @@ namespace Abi.LevelCdn
         public const float GateRemoteWaitSeconds = 3f;
         public const float GateTestDownloadSeconds = 10f;
 
-        // Đợi catalog trước lần nạp level đầu lúc mở app. Catalog đã cache thì offline cũng xong rất nhanh; mạng chậm hay
-        // CDN hỏng thì không bao giờ được giữ màn loading lâu hơn mức này.
-        public const float FirstLevelCatalogWaitSeconds = 1f;
+        // Màn loading lúc mở app đợi tối đa chừng này để tải xong level. Không có gì mới thì chỉ mất một lượt hỏi .hash; mạng
+        // chậm hay CDN hỏng thì hết giờ là vào game, phần còn lại tải tiếp ở nền.
+        public const float FirstLevelWaitSeconds = 5f;
 
         // Số lượt tải đang chặn người chơi; sync nền nhường băng thông bằng cách dừng giữa các chunk.
         private static int gateDownloadCount;
@@ -371,22 +371,30 @@ namespace Abi.LevelCdn
         }
 
         /// <summary>
-        /// Gọi trước lần nạp level đầu lúc mở app: bắt đầu nạp catalog và đợi TỐI ĐA <see cref="FirstLevelCatalogWaitSeconds"/>,
-        /// để level vào thẳng lúc mở app thấy được bản CDN đã cache. Hết giờ hay lỗi thì thôi, không ném: lượt nạp catalog
-        /// vẫn chạy tiếp ở nền và StartBootSync đợi chung lượt đó (LevelCatalog.LoadAsync chỉ chạy một lượt một lúc).
+        /// Gọi trong màn loading lúc mở app: nạp catalog rồi tải mọi chunk mới hoặc đã đổi, đợi TỐI ĐA
+        /// <see cref="FirstLevelWaitSeconds"/>. Hết giờ hay lỗi thì thôi, không ném: phần đang dở chạy tiếp ở nền và
+        /// StartBootSync đợi chung lượt đó.
         /// </summary>
-        public static async UniTask WaitCatalogForFirstLevelAsync()
+        public static async UniTask PrepareForFirstLevelAsync()
         {
             if (IsPassive) return;
             try
             {
-                await UniTask.WhenAny(LevelCatalog.LoadAsync().AsUniTask(),
-                    UniTask.Delay(TimeSpan.FromSeconds(FirstLevelCatalogWaitSeconds), ignoreTimeScale: true));
+                await UniTask.WhenAny(DownloadAllAsync(),
+                    UniTask.Delay(TimeSpan.FromSeconds(FirstLevelWaitSeconds), ignoreTimeScale: true));
             }
             catch (Exception)
             {
-                // LoadAsync tự bắt lỗi và log [LevelCatalog]; phòng hờ thì cũng không được chặn hay làm hỏng boot.
+                // Các bước bên trong tự bắt lỗi và log; phòng hờ thì cũng không được chặn hay làm hỏng boot.
             }
+        }
+
+        private static async UniTask DownloadAllAsync()
+        {
+            if (!await LevelCatalog.LoadAsync()) return;
+            // Sync tự xếp chunk quanh level hiện tại lên trước, nên hết giờ giữa chừng thì phần cần nhất đã có.
+            RequestSyncAllChunks();
+            await UniTask.WaitWhile(() => syncRunning);
         }
 
         private static async UniTask BootSyncAsync(int currentLevel)

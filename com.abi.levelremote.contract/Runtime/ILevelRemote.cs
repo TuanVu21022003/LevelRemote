@@ -42,7 +42,7 @@ namespace Abi.Levels
         /// <summary>Tên module, chỉ để ghi log.</summary>
         string Name { get; }
 
-        /// <summary>Gọi trước lần nạp level đầu lúc mở app. Được phép đợi một khoảng rất ngắn, hết giờ thì thôi.</summary>
+        /// <summary>Gọi trong màn loading lúc mở app: đợi tải xong level mới, có giới hạn thời gian, hết giờ thì thôi.</summary>
         UniTask WaitReadyForFirstLevelAsync();
 
         /// <summary>Gọi một lần lúc mở app: tải nền những gì quanh level hiện tại.</summary>

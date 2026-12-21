@@ -9,7 +9,8 @@ vẫn biên dịch và chơi level bake như cũ.
 ## Cách hoạt động
 
 - Mỗi level vẫn có bản bake trong app. Server giữ một bản sao của toàn bộ level, đóng gói 100 level một gói.
-- Lúc mở app, module nạp danh mục level trên server rồi tải ở nền các gói mới hoặc đã đổi.
+- Lúc mở app, màn loading đợi module tải xong các gói mới hoặc đã đổi, tối đa 5 giây. Quá giờ thì vào game, phần
+  còn lại tải tiếp ở nền.
 - Khi vào một level, thứ tự chọn nguồn là:
   1. Các level đầu (mặc định level 1 và 2): luôn dùng bản bake.
   2. Bộ level test đang bật, nếu đã tải sẵn.
@@ -37,8 +38,8 @@ Cần cả hai package: `com.abi.levelremote.contract` và `com.abi.levelcdn`.
 **Qua git** (nên dùng khi có nhiều game): thêm vào `Packages/manifest.json`
 
 ```json
-"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.2.0",
-"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.2.0"
+"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.3.0",
+"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.3.0"
 ```
 
 **Copy tay**: chép hai thư mục vào `Packages/` của game.
@@ -110,7 +111,7 @@ Mọi lời gọi đi qua `LevelRemote.Current`. Khi không có module, chúng t
 
 | Đặt ở đâu | Gọi gì |
 |---|---|
-| Ngay trước khi nạp level đầu lúc mở app | `await LevelRemote.Current.WaitReadyForFirstLevelAsync();` |
+| Trong màn loading lúc mở app, dù vào level hay vào Home | `await LevelRemote.Current.WaitReadyForFirstLevelAsync();` |
 | Sau khi màn loading đầu xong | `LevelRemote.Current.StartBootSync(currentLevel);` |
 | Trước mỗi chỗ vào level (chơi, level kế, chơi lại) | `EnsureReadyAsync`, xem mẫu dưới |
 | Chỗ đọc dữ liệu level | `LoadLevelTextAsync`, xem mẫu dưới |
