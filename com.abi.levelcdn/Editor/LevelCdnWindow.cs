@@ -125,6 +125,7 @@ namespace Abi.LevelCdn.Editor
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
                 string status = !settings.IsRuntimeConfigured ? "thiếu phần tải về" : !LevelCdnSetup.CheckUploadConfig(out _) ? "thiếu phần upload" : "đủ";
+                if (settings.disableRemoteLevels) status += ", game đang tắt tải level";
                 showConnection = EditorGUILayout.Foldout(showConnection, $"Cấu hình kết nối  ({status})", true);
                 if (!showConnection) return;
 
@@ -139,6 +140,14 @@ namespace Abi.LevelCdn.Editor
 
                 GUILayout.Space(4);
                 EditorGUILayout.LabelField("Tải về từ đâu (game dùng lúc chạy)", EditorStyles.boldLabel);
+                SerializedProperty disableRemote = serialized.FindProperty(nameof(LevelCdnSettings.disableRemoteLevels));
+                EditorGUILayout.PropertyField(disableRemote, new GUIContent("Tắt tải level từ server",
+                    "Bật: bản build này không lấy level từ server, chỉ chơi level bake. Tool build / upload vẫn dùng được."));
+                if (disableRemote.boolValue)
+                {
+                    EditorGUILayout.HelpBox("Bản build tạo ra lúc ô này đang bật sẽ chỉ chơi level bake. Bỏ tick rồi build lại để lấy level từ server.", MessageType.Warning);
+                }
+
                 DrawIdPopup(serialized.FindProperty(nameof(LevelCdnSettings.downloadSource)), "Nơi tải về", settings.DownloadSourceId,
                     LevelDownloadSources.All.Select(s => s.Id).ToArray(), LevelDownloadSources.All.Select(s => s.DisplayName).ToArray());
                 LevelStorages.FindSourceGui(settings.DownloadSourceId)?.DrawConfig(serialized);

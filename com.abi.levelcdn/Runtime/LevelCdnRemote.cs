@@ -33,6 +33,12 @@ namespace Abi.LevelCdn
         private static void RegisterOnBoot()
         {
             LevelCdnSettings settings = LevelCdnSettings.Instance;
+            if (settings != null && settings.disableRemoteLevels)
+            {
+                Debug.Log("[LevelCdn] Đang tắt tải level từ server (LevelCdnSettings): game dùng level bake.");
+                return;
+            }
+
             if (settings == null || !settings.IsRuntimeConfigured)
             {
                 Debug.Log("[LevelCdn] Chưa cấu hình (thiếu asset LevelCdnSettings, prefix, hoặc thông tin nơi tải về): game dùng level bake.");

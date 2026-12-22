@@ -27,6 +27,9 @@ namespace Abi.LevelCdn
         public const string StorageS3 = "s3";
 
         [Header("Tải về (game dùng lúc chạy)")]
+        [Tooltip("Bật: bản build này KHÔNG lấy level từ server, chỉ chơi level bake. Tool build / upload vẫn dùng được bình thường.")]
+        public bool disableRemoteLevels;
+
         [Tooltip("Id của nơi game tải level về (xem LevelDownloadSources). Trống = host.")]
         public string downloadSource = "";
 
@@ -105,6 +108,12 @@ namespace Abi.LevelCdn
                 return GamePrefix.Length > 0 && source != null && source.IsConfigured(this);
             }
         }
+
+        /// <summary>
+        /// Game có nạp level từ server lúc chạy không: đủ cấu hình và không bị tắt bằng <see cref="disableRemoteLevels"/>.
+        /// Tool editor không hỏi cờ này, nên tắt ở đây vẫn build và upload level được.
+        /// </summary>
+        public bool IsRuntimeEnabled => !disableRemoteLevels && IsRuntimeConfigured;
 
         private static LevelCdnSettings cached;
 

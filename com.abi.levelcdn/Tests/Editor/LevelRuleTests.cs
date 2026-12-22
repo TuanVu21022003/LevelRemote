@@ -217,5 +217,14 @@ namespace Abi.LevelCdn.Tests
             settings.host = "";
             Assert.IsFalse(settings.IsRuntimeConfigured);
         }
+
+        [Test]
+        public void Disable_Remote_Levels_Turns_Off_Runtime_But_Keeps_Config()
+        {
+            Assert.IsTrue(settings.IsRuntimeEnabled);
+            settings.disableRemoteLevels = true;
+            Assert.IsFalse(settings.IsRuntimeEnabled);
+            Assert.IsTrue(settings.IsRuntimeConfigured);
+        }
     }
 }

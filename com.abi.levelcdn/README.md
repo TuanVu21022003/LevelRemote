@@ -38,8 +38,8 @@ Cần cả hai package: `com.abi.levelremote.contract` và `com.abi.levelcdn`.
 **Qua git** (nên dùng khi có nhiều game): thêm vào `Packages/manifest.json`
 
 ```json
-"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.4.0",
-"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.4.0"
+"com.abi.levelremote.contract": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelremote.contract#v1.5.0",
+"com.abi.levelcdn": "https://github.com/TuanVu21022003/LevelRemote.git?path=com.abi.levelcdn#v1.5.0"
 ```
 
 **Copy tay**: chép hai thư mục vào `Packages/` của game.
@@ -172,6 +172,9 @@ Khoá chỉ được ghi trên máy, không vào project, không vào git, và f
 
 Khi chưa có asset `LevelCdnSettings`, hoặc chưa điền Prefix và thông tin của nơi tải về, module không đăng ký và
 game chơi level bake.
+
+Muốn một bản build không lấy level từ server mà vẫn giữ cấu hình: tick **Tắt tải level từ server** rồi build. Giá trị
+nằm trong asset nên đi theo bản build; tool build / upload vẫn dùng được khi ô này đang bật.
 
 ### Cloudflare R2 / S3
 
